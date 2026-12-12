@@ -92,16 +92,15 @@ static bool slotHasRemembered(const BleSlot& slot) {
 }
 
 // A match against a remembered device is recorded here (NOT as a
-// pointer into the scan's own device cache -- that cache gets cleared by
-// onScanComplete() right after the burst ends, so anything we want to
-// survive past the burst has to be copied out into plain fields while
-// still inside onResult()). One pending connect at a time; the other
-// slot is picked up by the next retry burst.
+// pointer into the scan's own device cache -- that cache gets cleared
+// once the burst ends, so anything we want to survive past the burst has
+// to be copied out into plain fields while still inside onResult()). One
+// pending connect at a time; the other slot is picked up by the next
+// retry burst. bleManagerLoop() stops the scan and does the (blocking)
+// connect on its own task -- never on the NimBLE host task, which would
+// deadlock. It must not wait for onScanEnd() first: NimBLEScan::stop()
+// never fires that callback, only a burst that runs out on its own does.
 static std::atomic<bool> connectPending(false);
-// Set by onScanComplete() once the scan that found the saved device has
-// fully stopped. bleManagerLoop() then does the (blocking) connect on its
-// own task -- never on the NimBLE host task, which would deadlock.
-static std::atomic<bool> connectScanDone(false);
 static char pendingConnectAddress[18] = "";
 static uint8_t pendingConnectAddressType = 0;
 static char pendingConnectName[BLE_DEVICE_NAME_MAX_LEN] = "";
@@ -288,10 +287,9 @@ static void checkReconnectMatch(const char* addr, const char* name, uint8_t addr
     snprintf(pendingConnectName, sizeof(pendingConnectName), "%s", name);
     pendingConnectRole = role;
     pendingConnectGeneration = slot.generation.load();
-    connectPending.store(true);
+    connectPending.store(true);  // bleManagerLoop() stops the scan and connects
     Serial.printf("[BLE] Found saved %s: %s (%s)\n", slot.logName,
                   name[0] != '\0' ? name : "unnamed", addr);
-    NimBLEDevice::getScan()->stop();  // onScanComplete() does the actual connect once this settles
     return;
   }
 }
@@ -527,8 +525,7 @@ static void onScanComplete(const NimBLEScanResults& results, int reason) {
   NimBLEDevice::getScan()->clearResults();  // free the stack's own cache -- we keep our own list in scanResults[]
 
   if (connectPending.load()) {
-    connectScanDone.store(true);  // bleManagerLoop() performs the connect
-    return;  // don't immediately restart scanning right after a match
+    return;  // bleManagerLoop() performs the connect; don't restart scanning
   }
 
   if (scanWanted) {
@@ -548,6 +545,9 @@ void bleStartScan(BleDeviceRole role) {
   }
 
   scanWanted = true;
+  // The pilot is choosing a device now: drop a queued auto-reconnect, so
+  // bleManagerLoop() doesn't stop this scan to run it.
+  connectPending.store(false);
   startScanBurst();
 }
 
@@ -803,7 +803,6 @@ bool bleConnectToScanResult(uint8_t index) {
   BleSlot& slot = slotFor(role);
   const uint32_t generation = slot.generation.fetch_add(1) + 1;
   connectPending.store(false);
-  connectScanDone.store(false);
   bleStopScan();
   return tryConnect(role, NimBLEAddress(std::string(r.address), r.addressType), r.name,
                     generation);
@@ -820,7 +819,6 @@ static void disconnectSlot(BleSlot& slot) {
 void bleForgetDevice(BleDeviceRole role) {
   BleSlot& slot = slotFor(role);
   connectPending.store(false);
-  connectScanDone.store(false);
   bleStopScan();
   disconnectSlot(slot);
 
@@ -862,7 +860,6 @@ void bleSetEnabled(bool enabled, bool persist) {
 
   if (!enabled) {
     connectPending.store(false);
-    connectScanDone.store(false);
     bleStopScan();
     for (BleSlot& slot : slots) {
       disconnectSlot(slot);
@@ -891,19 +888,29 @@ static void processEngineData() {
   }
 }
 
-// Runs the connect a scan match queued up, once that scan has stopped.
+// Runs the connect a scan match queued up. Stops that scan first:
+// stop() is synchronous, and a no-op if the burst already ran out.
 static void runPendingConnect() {
-  connectScanDone.store(false);
+  NimBLEScan* pScan = NimBLEDevice::getScan();
+  pScan->stop();
+  pScan->clearResults();  // free the stack's own cache -- we keep our own list in scanResults[]
+
+  // The scan is stopped, so nothing writes the pending fields any more.
+  const BleDeviceRole role = pendingConnectRole;
+  const uint32_t generation = pendingConnectGeneration;
+  const NimBLEAddress addr(std::string(pendingConnectAddress), pendingConnectAddressType);
+  char name[BLE_DEVICE_NAME_MAX_LEN];
+  snprintf(name, sizeof(name), "%s", pendingConnectName);
   connectPending.store(false);
   lastReconnectAttempt = millis();
-  BleSlot& slot = slotFor(pendingConnectRole);
+
+  BleSlot& slot = slotFor(role);
   if (!bleEnabled || slot.connected.load() || !slotHasRemembered(slot) ||
-      pendingConnectGeneration != slot.generation.load()) {
+      generation != slot.generation.load()) {
     Serial.printf("[BLE] Pending %s reconnect cancelled\n", slot.logName);
     return;
   }
-  const NimBLEAddress addr(std::string(pendingConnectAddress), pendingConnectAddressType);
-  if (!tryConnect(pendingConnectRole, addr, pendingConnectName, pendingConnectGeneration)) {
+  if (!tryConnect(role, addr, name, generation)) {
     Serial.printf("[BLE] %s reconnect failed; will retry\n", slot.logName);
   }
 }
@@ -911,7 +918,7 @@ static void runPendingConnect() {
 void bleManagerLoop() {
   processEngineData();
 
-  if (connectPending.load() && connectScanDone.load()) {
+  if (connectPending.load()) {
     runPendingConnect();
     return;
   }
