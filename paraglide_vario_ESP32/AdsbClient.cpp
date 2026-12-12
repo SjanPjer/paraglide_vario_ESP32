@@ -3,6 +3,7 @@
 #include "Utils.h"
 #include "settings.h"
 #include "Gps.h"
+#include "PsramJsonAllocator.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -14,7 +15,7 @@
 volatile bool adsbTaskRunning = false;
 volatile bool adsbNewThreat = false;
 
-JsonDocument adsbDoc;  // Single shared ADS-B document; avoids a second JSON copy.
+JsonDocument adsbDoc(PsramJsonAllocator::instance());  // Single shared ADS-B document; avoids a second JSON copy. In PSRAM: see PsramJsonAllocator.h.
 bool conflictDetectedThisFrame = false;
 volatile bool hasAdsbData = false;
 
@@ -38,8 +39,10 @@ static bool adsbWideQueryOk = true;
 // =====================================================
 void performADSBUpdate() {
 
-  Serial.printf("[ADS-B] performADSBUpdate() starting on core %d, free heap: %u bytes\n",
-                xPortGetCoreID(), ESP.getFreeHeap());
+  // Internal RAM only (PSRAM isn't counted). The TLS handshake needs ~40 KB of
+  // it, including one free block of ~17 KB, or it fails with -32512.
+  Serial.printf("[ADS-B] performADSBUpdate() starting on core %d, free internal heap: %u bytes, largest block: %u\n",
+                xPortGetCoreID(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   if (WiFi.status() != WL_CONNECTED) {
     return;
   }

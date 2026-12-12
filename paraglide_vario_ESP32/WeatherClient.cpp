@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include "PsramJsonAllocator.h"
 #include <ArduinoJson.h>
 #include <string.h>
 #include <math.h>
@@ -307,7 +308,7 @@ void updateWeather() {
   // Note that there is NO [0] here because we are parsing an
   // individual station object rather than the whole array.
   // ---------------------------------------------------------
-  JsonDocument stationFilter;
+  JsonDocument stationFilter(PsramJsonAllocator::instance());
 
   stationFilter["name"] = true;
   stationFilter["isOffline"] = true;
@@ -323,7 +324,7 @@ void updateWeather() {
   // 2048 bytes is deliberately much smaller than the previous
   // 50000-byte document.
   // ---------------------------------------------------------
-  JsonDocument stationDoc;
+  JsonDocument stationDoc(PsramJsonAllocator::instance());
 
   Serial.printf(
     "[Zephyr] Heap before station processing: %u | Min heap: %u\n",
