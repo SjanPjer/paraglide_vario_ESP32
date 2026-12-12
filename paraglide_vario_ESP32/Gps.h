@@ -20,7 +20,7 @@ extern TinyGPSPlus gps;
 // EXTERNAL BLE GPS (e.g. Stodeus UltraBip)
 //
 // A BLE GPS paired in the GPS slot (Connections > Bluetooth) sends NMEA
-// over the Nordic UART Service. ble_manager.cpp keeps only the GGA/RMC
+// over BLE serial (normally the Nordic UART Service). ble_manager.cpp keeps only the GGA/RMC
 // lines (isForwardedBleGpsSentence()) and hands them to loop(), which
 // always feeds them into bleGps so its fix can be judged, and also into
 // gps while the BLE source is the active one.

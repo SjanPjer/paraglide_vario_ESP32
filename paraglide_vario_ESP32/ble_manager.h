@@ -13,8 +13,11 @@
 // but it can never see or pair with phones/headsets/GPS mice etc. using
 // Classic BT profiles the way a phone's Bluetooth settings screen does.
 //
-// PROTOCOL: both supported device kinds advertise the Nordic UART Service
-// (NUS) and notify ASCII NMEA on its TX characteristic:
+// PROTOCOL: both supported device kinds notify ASCII NMEA on a "BLE
+// serial" characteristic -- the Nordic UART Service (NUS) TX
+// characteristic, or failing that an HM-10 style 0xFFE0/0xFFE1 one or the
+// first notify characteristic in a vendor service. On every connect the
+// device's full GATT table is printed to the serial monitor.
 //   - the nRF52840 engine meter sends EMS, PEMBAT and PEMHRS sentences.
 //     Notifications are reassembled into CRLF/LF-delimited lines before
 //     validation and decoded updates are exposed below.
@@ -47,7 +50,7 @@ struct BleScanResult {
 // slots can be connected at the same time; each has its own remembered
 // device (persisted to flash), connection state and auto-reconnect.
 //   Engine -- nRF52840 engine meter, NMEA EMS/PEMBAT/PEMHRS over NUS
-//   Gps    -- BLE GPS such as the Stodeus UltraBip, NMEA GGA/RMC over NUS
+//   Gps    -- BLE GPS such as the Stodeus UltraBip, NMEA GGA/RMC over BLE serial
 enum class BleDeviceRole : uint8_t { Engine = 0, Gps = 1 };
 constexpr uint8_t kBleRoleCount = 2U;
 
@@ -106,7 +109,7 @@ BleScanResult bleScanResultAt(uint8_t index);
 // Connects to whichever device is at `index` in the current scan results
 // and remembers it (persisted to flash) in the bleScanRole() slot, so
 // future boots auto-reconnect to it. If that device was remembered in the
-// other slot, it is moved. Returns true if the connection (and NUS
+// other slot, it is moved. Returns true if the connection (and stream
 // characteristic subscription) actually succeeded.
 bool bleConnectToScanResult(uint8_t index);
 

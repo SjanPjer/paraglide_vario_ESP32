@@ -470,7 +470,7 @@ The flight computer can be connected to two Bluetooth devices at once: an engine
 | **Forget Engine** / **Forget GPS** | Disconnects and forgets the device in that slot. A `*` means it is connected now. |
 | **GPS Source** | **Auto** (default) uses the external GPS while it has a fix and the built-in GPS otherwise; the brackets show which one is in use. **Internal** and **BLE** always use one source. |
 
-The external GPS must send NMEA over Bluetooth Low Energy (Nordic UART Service), as the Stodeus UltraBip does. Classic-Bluetooth GPS receivers cannot be used: the ESP32-S3 has Bluetooth Low Energy only. The UltraBip sends a position once per second, only once it has a GPS fix. It turns its Bluetooth off if nothing connects within 5 minutes of switching it on, so switch the flight computer on first. It can probably only be connected to one device at a time, so disconnect it from phone apps such as XCTrack.
+The external GPS must send NMEA over Bluetooth Low Energy, as the Stodeus UltraBip does. The flight computer looks for the Nordic UART Service first, then an HM-10 style serial service (FFE0/FFE1), then any other notifying characteristic in a vendor service. Each time it connects, it prints the device's services and characteristics on the serial monitor (115200 baud), which shows what an unknown device offers if pairing fails. Classic-Bluetooth GPS receivers cannot be used: the ESP32-S3 has Bluetooth Low Energy only. The UltraBip sends a position once per second, only once it has a GPS fix. It turns its Bluetooth off if nothing connects within 5 minutes of switching it on, so switch the flight computer on first. It can probably only be connected to one device at a time, so disconnect it from phone apps such as XCTrack.
 
 ---
 

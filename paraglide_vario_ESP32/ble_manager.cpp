@@ -8,12 +8,17 @@
 #include <strings.h>
 
 // =====================================================
-// PROTOCOL: both device kinds use the Nordic UART Service; its TX
-// characteristic notifies ASCII NMEA. MTU-sized notifications are treated
-// as arbitrary stream fragments and reassembled into lines.
+// PROTOCOL: both device kinds stream ASCII NMEA over a "BLE serial"
+// characteristic -- normally the Nordic UART Service TX characteristic.
+// MTU-sized notifications are treated as arbitrary stream fragments and
+// reassembled into lines. See findStreamCharacteristic() for the
+// fallbacks used when a device has no NUS.
 // =====================================================
 static const char* NUS_SERVICE_UUID = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 static const char* NUS_CHAR_TX_UUID = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";  // notify: peripheral -> us
+// HM-10 / CC254x style serial bridge, used by many BLE varios and GPS units.
+static constexpr uint16_t HM10_SERVICE_UUID16 = 0xFFE0;
+static constexpr uint16_t HM10_CHAR_UUID16 = 0xFFE1;
 
 // Seconds per scan burst while a Pair screen is open, and while hunting
 // for a remembered device -- NimBLEScan::start() below is given a
@@ -632,8 +637,76 @@ static bool abandonConnect(BleSlot& slot, const char* why) {
   return false;
 }
 
-// Connects slot.client and subscribes to the NUS TX characteristic with
-// the slot's notify handler. Disconnects again on any failure.
+// Bluetooth SIG standard services (16-bit 0x18xx: Generic Access, Generic
+// Attribute, Device Information, Battery, ...) never carry a serial stream.
+static bool isSigStandardService(const NimBLEUUID& uuid) {
+  if (uuid.bitSize() != 16) return false;
+  const uint16_t value = uuid.getValue()[1] << 8 | uuid.getValue()[0];
+  return (value & 0xFF00U) == 0x1800U;
+}
+
+// Discovers every service and characteristic on the connected device,
+// logs them (so an unknown device's layout shows up on the serial
+// monitor), and returns the characteristic to subscribe to:
+//   1. Nordic UART Service TX           (engine meter, UltraBip)
+//   2. HM-10 serial bridge 0xFFE0/0xFFE1 (many BLE varios/GPS units)
+//   3. the first notify/indicate characteristic in a vendor service
+// Lines that aren't valid NMEA are discarded downstream, so a wrong
+// guess in (3) yields no data rather than bad data.
+static NimBLERemoteCharacteristic* findStreamCharacteristic(BleSlot& slot, const char** kind) {
+  const NimBLEUUID nusService(NUS_SERVICE_UUID);
+  const NimBLEUUID nusTx(NUS_CHAR_TX_UUID);
+  const NimBLEUUID hm10Service(HM10_SERVICE_UUID16);
+  const NimBLEUUID hm10Char(HM10_CHAR_UUID16);
+
+  NimBLERemoteCharacteristic* nus = nullptr;
+  NimBLERemoteCharacteristic* hm10 = nullptr;
+  NimBLERemoteCharacteristic* vendor = nullptr;
+
+  // refresh=true: full discovery, not the discover-by-UUID shortcut some
+  // peripherals answer badly.
+  const std::vector<NimBLERemoteService*>& services = slot.client->getServices(true);
+  Serial.printf("[BLE] %s: device has %u GATT service(s)\n", slot.logName,
+                static_cast<unsigned>(services.size()));
+  for (NimBLERemoteService* svc : services) {
+    const NimBLEUUID& svcUuid = svc->getUUID();
+    Serial.printf("[BLE]   service %s\n", svcUuid.toString().c_str());
+    const bool standard = isSigStandardService(svcUuid);
+    for (NimBLERemoteCharacteristic* chr : svc->getCharacteristics(true)) {
+      const bool canNotify = chr->canNotify();
+      const bool canIndicate = chr->canIndicate();
+      Serial.printf("[BLE]     char %s%s%s\n", chr->getUUID().toString().c_str(),
+                    canNotify ? " notify" : "", canIndicate ? " indicate" : "");
+      if (!canNotify && !canIndicate) continue;
+      const NimBLEUUID& chrUuid = chr->getUUID();
+      if (svcUuid == nusService && chrUuid == nusTx) {
+        if (nus == nullptr) nus = chr;
+      } else if (svcUuid == hm10Service && chrUuid == hm10Char) {
+        if (hm10 == nullptr) hm10 = chr;
+      } else if (!standard && vendor == nullptr) {
+        vendor = chr;
+      }
+    }
+  }
+
+  if (nus != nullptr) {
+    *kind = "Nordic UART Service";
+    return nus;
+  }
+  if (hm10 != nullptr) {
+    *kind = "HM-10 serial (FFE0/FFE1)";
+    return hm10;
+  }
+  if (vendor != nullptr) {
+    *kind = "vendor service (guessed)";
+    return vendor;
+  }
+  return nullptr;
+}
+
+// Connects slot.client and subscribes to the device's NMEA stream
+// characteristic (see findStreamCharacteristic()) with the slot's notify
+// handler. Disconnects again on any failure.
 static bool connectAndSubscribe(BleSlot& slot, const NimBLEAddress& address, uint32_t generation) {
   // NimBLEAddress carries the public/random type discovered during
   // scanning, so this connect uses the correct type instead of silently
@@ -646,20 +719,21 @@ static bool connectAndSubscribe(BleSlot& slot, const NimBLEAddress& address, uin
     return abandonConnect(slot, "connection cancelled while connecting");
   }
 
-  NimBLERemoteService* pService = slot.client->getService(NUS_SERVICE_UUID);
-  if (pService == nullptr) {
-    return abandonConnect(slot, "connected, but the Nordic UART Service wasn't found -- "
-                                "this device doesn't send NMEA over NUS");
-  }
+  const char* kind = "";
+  NimBLERemoteCharacteristic* pChar = findStreamCharacteristic(slot, &kind);
   if (!connectionStillWanted(slot, generation)) {
     return abandonConnect(slot, "connection cancelled during service discovery");
   }
-
-  NimBLERemoteCharacteristic* pChar = pService->getCharacteristic(NUS_CHAR_TX_UUID);
-  if (pChar == nullptr || !pChar->canNotify()) {
-    return abandonConnect(slot, "NUS TX characteristic missing or doesn't support notify");
+  if (pChar == nullptr) {
+    return abandonConnect(slot, "connected, but found no characteristic that streams data "
+                                "(no Nordic UART, HM-10 or vendor notify characteristic) -- "
+                                "see the service list above; is this the right device?");
   }
-  if (!pChar->subscribe(true, slot.notify)) {
+  Serial.printf("[BLE] %s: using %s characteristic %s\n", slot.logName, kind,
+                pChar->getUUID().toString().c_str());
+
+  // Prefer notifications; fall back to indications if that's all it offers.
+  if (!pChar->subscribe(pChar->canNotify(), slot.notify)) {
     return abandonConnect(slot, "failed to subscribe to notifications");
   }
   if (!connectionStillWanted(slot, generation)) {
@@ -668,7 +742,7 @@ static bool connectAndSubscribe(BleSlot& slot, const NimBLEAddress& address, uin
   return true;
 }
 
-// Returns true if the connection AND the NUS TX subscription both succeeded.
+// Returns true if the connection AND the stream subscription both succeeded.
 static bool tryConnect(BleDeviceRole role, const NimBLEAddress& address, const char* name,
                        uint32_t generation) {
   bool expected = false;
