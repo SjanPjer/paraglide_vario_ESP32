@@ -132,6 +132,7 @@ FanetStack::FanetStack(
     , _trackingCb(nullptr)
     , _weatherCb(nullptr)
     , _messageCb(nullptr)
+    , _nameCb(nullptr)
     , _rawCb(nullptr)
 {
 }
@@ -746,6 +747,41 @@ bool FanetStack::sendMessageNow(const char* text) {
     );
 }
 
+bool FanetStack::sendNameNow(const char* name) {
+
+    if (name == nullptr || name[0] == '\0') {
+        return false;
+    }
+
+    // header(4) + name
+    uint8_t packet[4 + FANET_MAX_NAME_LEN];
+
+    size_t headerLen =
+        encodeHeader(
+            packet,
+            FANET_TYPE_NAME,
+            false
+        );
+
+    size_t nameLen =
+        strlen(name);
+
+    if (nameLen > FANET_MAX_NAME_LEN) {
+        nameLen = FANET_MAX_NAME_LEN;
+    }
+
+    memcpy(
+        packet + headerLen,
+        name,
+        nameLen
+    );
+
+    return _link.send(
+        packet,
+        headerLen + nameLen
+    );
+}
+
 // ============================================================================
 // Decode received FANET packet
 // ============================================================================
@@ -905,6 +941,46 @@ void FanetStack::decodeAndDispatch(
             _messageCb(
                 src,
                 msg,
+                rssi,
+                snr
+            );
+        }
+
+        return;
+    }
+
+    // ------------------------------------------------------------------------
+    // Name packet
+    // ------------------------------------------------------------------------
+    //
+    // [Byte 0..] name, arbitrary length, NOT necessarily null-terminated
+    // by the sender.
+    // ------------------------------------------------------------------------
+
+    if (type == FANET_TYPE_NAME) {
+
+        if (payloadLen >= 1 && _nameCb) {
+
+            FanetName name;
+
+            size_t nameLen =
+                payloadLen;
+
+            if (nameLen > FANET_MAX_NAME_LEN) {
+                nameLen = FANET_MAX_NAME_LEN;
+            }
+
+            memcpy(
+                name.text,
+                payload,
+                nameLen
+            );
+
+            name.text[nameLen] = '\0';
+
+            _nameCb(
+                src,
+                name,
                 rssi,
                 snr
             );

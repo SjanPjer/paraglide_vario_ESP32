@@ -19,6 +19,7 @@
 
 // How much of the page the top banner covers this frame: see the definition.
 static int topBannerHeightPx();
+static int fanetMessageBannerHeightPx();
 
 static AglDisplayBuffer aglDisplayBuffer;
 
@@ -2431,10 +2432,7 @@ static int topBannerHeightPx() {
       (!result.vertKnown || result.insideVert)) {
     return TOP_BANNER_H;
   }
-  if (lastFanetMessage.valid && millis() - lastFanetMessage.receivedMs < FANET_MESSAGE_BANNER_MS) {
-    return TOP_BANNER_H;
-  }
-  return 0;
+  return fanetMessageBannerHeightPx();
 }
 
 void drawADSBPage() {
@@ -2524,8 +2522,8 @@ void drawADSBPage() {
                          isMoving ? gliderHeading : 0.0f, myAltFeetForAirspace);
   }
 
-  // The banners cover 30 px at the top and bottom of the page: keep what the
-  // pilot needs to read clear of them. The bar is on all the time if it's
+  // The banners cover the top (30 px, or more for a long FANET message) and
+  // bottom (30 px) of the page: keep what the pilot needs to read clear of them. The bar is on all the time if it's
   // enabled, and the top banner comes and goes.
   const int TRAFFIC_BANNER_H = 30;
   const int topBannerH = topBannerHeightPx();
@@ -3156,28 +3154,136 @@ bool drawAirspaceWarning() {
 // still within its display window, which would replay the tone
 // constantly if it lived here instead.
 // =====================================================
-void drawFanetMessageBanner() {
-  if (!lastFanetMessage.valid) return;
+// Cuts str (in place) to the longest prefix that fits in maxW pixels in
+// the current font, ending it with "..." if anything had to go.
+static void fitFanetBannerLine(char* str, int maxW) {
+  if (u8g2.getStrWidth(str) <= maxW) return;
+  size_t len = strlen(str);
+  const int dotsW = u8g2.getStrWidth("...");
+  while (len > 0) {
+    str[--len] = '\0';
+    if (u8g2.getStrWidth(str) + dotsW <= maxW) break;
+  }
+  strcat(str, "...");
+}
 
-  if (millis() - lastFanetMessage.receivedMs >= FANET_MESSAGE_BANNER_MS) return;
+// Is lastFanetMessage due on screen? Either not shown yet and not too
+// old to be worth showing, or shown and still inside its display
+// window. Doesn't change any state -- topBannerHeightPx() asks this
+// before drawFanetMessageBanner() runs in the same frame.
+static bool fanetMessageBannerDue() {
+  if (!lastFanetMessage.valid) return false;
+  const unsigned long now = millis();
+  if (!lastFanetMessage.shown) {
+    return now - lastFanetMessage.receivedMs < FANET_MESSAGE_MAX_WAIT_MS;
+  }
+  return now - lastFanetMessage.shownMs < FANET_MESSAGE_BANNER_MS;
+}
 
-  char line1[40];
-  char line2[40];
+static const int FANET_BANNER_MARGIN_X = 6;
+static const int FANET_BANNER_LINE_H = 14;
 
-  snprintf(line1, sizeof(line1), "MSG from %02X:%04X",
-           lastFanetMessage.src.manufacturer, lastFanetMessage.src.id);
-  snprintf(line2, sizeof(line2), "%s", lastFanetMessage.text);
+struct FanetBannerLayout {
+  char header[16 + FANET_MAX_NAME_LEN];
+  char text1[FANET_MAX_MESSAGE_LEN + 4];  // room for "..."
+  char text2[FANET_MAX_MESSAGE_LEN + 4];
+  int lines;   // 2 or 3, header included
+  int height;  // px
+};
 
-  const int bannerY = TOP_BAR_HEIGHT_PX;
-  const int bannerH = 30;
-
-  u8g2.setDrawColor(1);
-  u8g2.drawBox(0, bannerY, SCREEN_W, bannerH);
-  u8g2.setDrawColor(0);
+// Splits lastFanetMessage into the banner's lines. Shared by
+// drawFanetMessageBanner() and topBannerHeightPx() so the pages leave
+// exactly as much room as the banner takes. Sets the banner font.
+static void layoutFanetMessageBanner(FanetBannerLayout& out) {
+  const int maxW = SCREEN_W - 2 * FANET_BANNER_MARGIN_X;
 
   u8g2.setFont(u8g2_font_helvB10_tf);
-  u8g2.drawStr(6, bannerY + 13, line1);
-  u8g2.drawStr(6, bannerY + 27, line2);
+
+  // "MSG from <name>" once the sender's Name packet has been heard,
+  // otherwise its address.
+  const char* name = fanetNameFor(lastFanetMessage.src);
+  if (name != nullptr) {
+    snprintf(out.header, sizeof(out.header), "MSG from %s", name);
+  } else {
+    snprintf(out.header, sizeof(out.header), "MSG from %02X:%04X",
+             lastFanetMessage.src.manufacturer, lastFanetMessage.src.id);
+  }
+  fitFanetBannerLine(out.header, maxW);
+
+  // The text gets up to two lines, wrapped at the last space that fits
+  // (or mid-word if a single word is too wide).
+  snprintf(out.text1, sizeof(out.text1), "%s", lastFanetMessage.text);
+  out.text2[0] = '\0';
+
+  if (u8g2.getStrWidth(out.text1) > maxW) {
+    const size_t len = strlen(out.text1);
+    size_t cut = 0;       // longest prefix that fits
+    size_t spaceCut = 0;  // longest prefix that fits and ends before a space
+    for (size_t i = 1; i <= len; ++i) {
+      const char saved = out.text1[i];
+      out.text1[i] = '\0';
+      const bool fits = u8g2.getStrWidth(out.text1) <= maxW;
+      out.text1[i] = saved;
+      if (!fits) break;
+      cut = i;
+      if (saved == ' ') spaceCut = i;
+    }
+    if (spaceCut > 0) cut = spaceCut;
+    if (cut == 0) cut = 1;
+
+    const char* rest = out.text1 + cut;
+    while (*rest == ' ') ++rest;
+    snprintf(out.text2, sizeof(out.text2), "%s", rest);
+    out.text1[cut] = '\0';
+    fitFanetBannerLine(out.text2, maxW);
+  }
+
+  out.lines = (out.text2[0] != '\0') ? 3 : 2;
+  out.height = 2 + out.lines * FANET_BANNER_LINE_H;
+}
+
+static int fanetMessageBannerHeightPx() {
+  if (!fanetMessageBannerDue()) return 0;
+  // Pages ask for this while drawing, so leave their font as it was.
+  const uint8_t* pageFont = u8g2.getU8g2()->font;
+  FanetBannerLayout layout;
+  layoutFanetMessageBanner(layout);
+  if (pageFont != nullptr) u8g2.setFont(pageFont);
+  return layout.height;
+}
+
+void drawFanetMessageBanner() {
+  if (!fanetMessageBannerDue()) {
+    // Never shown and now too old: drop it rather than surprise the
+    // pilot with it later.
+    if (lastFanetMessage.valid && !lastFanetMessage.shown) lastFanetMessage.valid = false;
+    return;
+  }
+
+  // The display window starts the first time the banner is drawn, so a
+  // message that arrived while the menu was open or an airspace warning
+  // held the slot still gets its full FANET_MESSAGE_BANNER_MS.
+  if (!lastFanetMessage.shown) {
+    lastFanetMessage.shown = true;
+    lastFanetMessage.shownMs = millis();
+  }
+
+  FanetBannerLayout layout;
+  layoutFanetMessageBanner(layout);
+
+  const int bannerY = TOP_BAR_HEIGHT_PX;
+  const int x = FANET_BANNER_MARGIN_X;
+  const int lineH = FANET_BANNER_LINE_H;
+
+  u8g2.setDrawColor(1);
+  u8g2.drawBox(0, bannerY, SCREEN_W, layout.height);
+  u8g2.setDrawColor(0);
+
+  u8g2.drawStr(x, bannerY + 13, layout.header);
+  u8g2.drawStr(x, bannerY + 13 + lineH, layout.text1);
+  if (layout.lines == 3) {
+    u8g2.drawStr(x, bannerY + 13 + 2 * lineH, layout.text2);
+  }
 
   u8g2.setDrawColor(1);  // restore default before returning to normal page drawing
 }

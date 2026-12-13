@@ -153,6 +153,25 @@ struct FanetMessage {
 };
 
 // -----------------------------------------------------------------------------
+// Decoded FANET Name (type 2) payload.
+//
+// The whole payload is the sender's name ("8bit String, of arbitrary
+// length", like Message text -- so again not necessarily
+// null-terminated). decodeAndDispatch() null-terminates it and truncates
+// to FANET_MAX_NAME_LEN, which is plenty for a pilot name on this
+// screen. Other FANET devices broadcast this every few minutes, so a
+// receiver learns names some time after first seeing the address.
+// -----------------------------------------------------------------------------
+
+#define FANET_MAX_NAME_LEN 20
+#define FANET_MAX_NAME_LEN_STR "20"  // for string literals, e.g. HTML maxlength
+
+struct FanetName {
+
+    char text[FANET_MAX_NAME_LEN + 1];
+};
+
+// -----------------------------------------------------------------------------
 // Callback types
 // -----------------------------------------------------------------------------
 
@@ -173,6 +192,13 @@ typedef void (*FanetWeatherCallback)(
 typedef void (*FanetMessageCallback)(
     const FanetAddress& src,
     const FanetMessage& pkt,
+    float rssi,
+    float snr
+);
+
+typedef void (*FanetNameCallback)(
+    const FanetAddress& src,
+    const FanetName& pkt,
     float rssi,
     float snr
 );
@@ -255,6 +281,10 @@ public:
         _messageCb = cb;
     }
 
+    void onName(FanetNameCallback cb) {
+        _nameCb = cb;
+    }
+
     void onRawPacket(FanetRawCallback cb) {
         _rawCb = cb;
     }
@@ -270,6 +300,12 @@ public:
     // own CAD/channel-busy check, but does not queue or retry on
     // failure; the caller decides whether to try again).
     bool sendMessageNow(const char* text);
+
+    // Immediately broadcasts a Type-2 Name packet carrying name, so other
+    // FANET devices can show it instead of this device's address.
+    // Truncated to FANET_MAX_NAME_LEN. Same single-attempt rules as
+    // sendMessageNow(); false for an empty name.
+    bool sendNameNow(const char* name);
 
 private:
 
@@ -300,6 +336,7 @@ private:
     FanetTrackingCallback _trackingCb;
     FanetWeatherCallback _weatherCb;
     FanetMessageCallback _messageCb;
+    FanetNameCallback _nameCb;
     FanetRawCallback _rawCb;
 
     void handleReceived();

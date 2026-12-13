@@ -337,6 +337,7 @@ void setup() {
   // init the first time it's switched on from the menu.
   // ---------------------------------------------------------
   initFanetAddress();
+  loadFanetPilotName();
   if (fanetEnabled) {
     fanetRadioOK = fanetRadio.begin(/*freqMHz=*/868.2f, /*bwKHz=*/250.0f,
                                      /*sf=*/7, /*cr=*/5, /*syncWord=*/0xF1,
@@ -346,6 +347,7 @@ void setup() {
       fanet.onTracking(onFanetTracking);
       fanet.onWeather(onFanetWeather);
       fanet.onMessage(onFanetMessageReceived);
+      fanet.onName(onFanetNameReceived);
       fanet.setBeaconIntervalMs(FANET_BEACON_INTERVAL_MS);
       Serial.println("FANET RADIO INITIALIZED");
     } else {
@@ -656,6 +658,7 @@ void loop() {
   }
   if (fanetRadioOK && fanetEnabled) {
     fanet.update();
+    updateFanetNameBeacon();
   }
   // ---------------------------------------------------------
   // 4. User input
