@@ -34,16 +34,16 @@ TEST(FanetTestFlight, ReachesTheNorthernTipHalfwayHeadingWest) {
 }
 
 TEST(FanetTestFlight, PassesCloseByOnTheEastSide) {
-  // A quarter lap in it is at the widest point, well north; the pass
-  // abeam the point is earlier and within a few kilometres.
+  // A quarter lap in it is at the widest point, north of the point; the
+  // pass abeam the point is earlier and within the half-width.
   float closestKm = 1000.0f;
   for (uint32_t t = 0; t < kHalfLap; t += 1000U) {
     const FanetTestPoint p = fanetTestFlightPoint(kLat, kLon, t);
     closestKm = fminf(closestKm, (float)getDistanceKM(kLat, kLon, p.lat, p.lon));
     EXPECT_GE(p.eastKm, -0.001f);
   }
-  EXPECT_LT(closestKm, kFanetTestSouthKm + 0.01f);
-  EXPECT_GT(closestKm, 1.0f);
+  EXPECT_LT(closestKm, kFanetTestHalfWidthKm + 0.01f);
+  EXPECT_GT(closestKm, 0.5f);
 }
 
 TEST(FanetTestFlight, SpeedFitsInAFanetTrackingPacket) {
@@ -67,6 +67,18 @@ TEST(FanetTestFlight, SpeedStaysUnderTheIgcRecorderLimit) {
     EXPECT_LT(getDistanceKM(p.lat, p.lon, next.lat, next.lon) * 3600.0, IGC_MAX_GROUND_SPEED_KPH * 0.8);
   }
   EXPECT_LT(fastest, IGC_MAX_GROUND_SPEED_KPH * 0.8f);
+}
+
+TEST(FanetTestFlight, NeverFasterThanTheMaximumSpeed) {
+  float fastest = 0.0f;
+  float slowest = 1000.0f;
+  for (uint32_t t = 0; t < kFanetTestLapMs; t += 1000U) {
+    const FanetTestPoint p = fanetTestFlightPoint(kLat, kLon, t);
+    fastest = fmaxf(fastest, p.speedKmh);
+    slowest = fminf(slowest, p.speedKmh);
+  }
+  EXPECT_LE(fastest, kFanetTestMaxSpeedKmh);
+  EXPECT_GT(slowest, 25.0f);  // still flying, not hovering
 }
 
 TEST(FanetTestFlight, LapsRepeat) {

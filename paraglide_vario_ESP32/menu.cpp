@@ -536,7 +536,7 @@ static void getMenuItemLabel(MenuScreen screen, uint8_t index, char* buf, size_t
         case 3:
           if (fanetTestFlightActive()) {
             const float northKm = fanetTestFlightNorthKm();
-            snprintf(buf, buflen, "FANET Test: %.0f km %s", fabsf(northKm), northKm >= 0.0f ? "N" : "S");
+            snprintf(buf, buflen, "FANET Test: %.1f km %s", fabsf(northKm), northKm >= 0.0f ? "N" : "S");
           } else {
             snprintf(buf, buflen, "FANET Test: Off");
           }
