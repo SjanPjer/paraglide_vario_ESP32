@@ -286,7 +286,9 @@ void updateVario() {
   // satellites / HDOP <= 3 is still solidly "good" GPS accuracy (HDOP
   // <5 is generally considered good, <2 excellent), just not demanding
   // near-perfect satellite geometry to calibrate.
+  // Never from the FANET test flight's made-up altitude.
   bool gpsAltitudeGood =
+    gpsActiveSource() != GpsActiveSource::Simulated &&
     gps.altitude.isValid() && gps.altitude.age() < 2000 && gps.satellites.isValid() && gps.satellites.value() >= 5 && gps.hdop.isValid() && gps.hdop.hdop() <= 3.0;
 
   // Runs the real GPS-derived calibration the first time a good fix

@@ -415,6 +415,10 @@ static void bluetoothSlotLabel(BleDeviceRole role, const char* slotName, char* b
 
 // "GPS Source: Auto (BLE)" -- Auto also shows which receiver is in use.
 static void gpsSourceLabel(char* buf, size_t buflen) {
+  if (gpsActiveSource() == GpsActiveSource::Simulated) {
+    snprintf(buf, buflen, "GPS Source: FANET Test");
+    return;
+  }
   switch (gpsSourceMode) {
     case GPS_SOURCE_INTERNAL:
       snprintf(buf, buflen, "GPS Source: Internal");

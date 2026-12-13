@@ -6,6 +6,7 @@
 #include "Sx126xLink.h"
 #include "Fanet.h"
 #include "DrawPages.h"  // FanetContact, FanetWeatherStation, MAX_FANET_*
+#include "FanetTestFlight.h"  // kFanetTestNmeaMaxLen
 
 #define FANET_BEACON_INTERVAL_MS 5000UL
 
@@ -31,7 +32,11 @@ void initFanetAddress();
 // Broadcasts a simulated paraglider flying the FanetTestFlight.h ellipse
 // around the default position, instead of this device's own position, plus
 // a text message at the northern tip -- so a second device can check
-// traffic, distances and messages. Never persisted: always off at boot,
+// traffic, distances and messages. The device flies the same path itself:
+// loop() feeds fanetTestFlightGpsNmea() into `gps` in place of the real
+// receiver (GpsActiveSource::Simulated), so the pages, wind estimate and
+// IGC recorder (which records it) follow the test flight, 150 m above this
+// device's own altitude. Never persisted: always off at boot,
 // and it switches itself off after kFanetTestMaxRunMs or when FANET is
 // switched off. Beacons go out with online tracking off, so ground
 // stations shouldn't forward the made-up track to live-tracking sites.
@@ -43,5 +48,11 @@ bool setFanetTestFlightActive(bool active);
 // position and sends the message when due. Returns true while the test is
 // running, in which case the caller must not feed the real position.
 bool updateFanetTestFlight(int32_t ownAltitudeM);
+// Call every loop() pass while the test runs. Once a second, writes the GGA
+// and RMC sentences for where the test flight is now into `out` (at least
+// kFanetTestNmeaMaxLen bytes) and returns their length; otherwise, or when
+// the test is off, returns 0. ownAltitudeM must not come from `gps`, which
+// this feeds.
+size_t fanetTestFlightGpsNmea(float ownAltitudeM, char* out, size_t outSize);
 // Simulated aircraft's offset north of the default position (km), for the menu.
 [[nodiscard]] float fanetTestFlightNorthKm();

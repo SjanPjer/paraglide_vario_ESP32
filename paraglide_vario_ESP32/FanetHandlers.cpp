@@ -214,6 +214,7 @@ static float testNorthKm = 0.0f;
 static bool testMessagePending = false;
 static uint8_t testMessageAttempts = 0;
 static uint32_t testMessageRetryAtMs = 0;
+static uint32_t testLastGpsFixSecond = UINT32_MAX;
 
 // A busy channel just means try again shortly; give up after this many.
 static constexpr uint8_t kTestMessageMaxAttempts = 20;
@@ -239,6 +240,7 @@ bool setFanetTestFlightActive(bool active) {
   testPrevElapsedMs = 0;
   testNorthKm = -kFanetTestSouthKm;
   testMessagePending = false;
+  testLastGpsFixSecond = UINT32_MAX;
   // Keep the made-up track off live-tracking sites; back on for real flying.
   fanet.setOnlineTracking(!active);
   Serial.printf("[FANET] Test flight %s\n", active ? "started" : "stopped");
@@ -282,4 +284,21 @@ bool updateFanetTestFlight(int32_t ownAltitudeM) {
     }
   }
   return true;
+}
+
+size_t fanetTestFlightGpsNmea(float ownAltitudeM, char* out, size_t outSize) {
+  if (!testActive) {
+    return 0;
+  }
+  // One fix per second, like the real receiver; the first one straight away.
+  const uint32_t elapsed = millis() - testStartMs;
+  const uint32_t second = elapsed / 1000U;
+  if (second == testLastGpsFixSecond) {
+    return 0;
+  }
+  testLastGpsFixSecond = second;
+
+  const FanetTestPoint p = fanetTestFlightPoint(defaultGpsLat, defaultGpsLon, elapsed);
+  return formatFanetTestNmea(p, ownAltitudeM + kFanetTestHeightAboveOwnM, time(nullptr),
+                             out, outSize);
 }

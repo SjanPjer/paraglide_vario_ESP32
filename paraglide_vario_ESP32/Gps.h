@@ -29,7 +29,10 @@ extern TinyGPSPlus gps;
 // Parser for the BLE GPS stream only. Owned by loop() (Core 1).
 extern TinyGPSPlus bleGps;
 
-enum class GpsActiveSource : uint8_t { Internal = 0, Ble };
+// Simulated: Connections > FANET Test is flying its test path and feeding
+// `gps` itself (see FanetHandlers.h); both receivers are still drained,
+// just not fed into `gps`.
+enum class GpsActiveSource : uint8_t { Internal = 0, Ble, Simulated };
 
 // The UltraBip sends a fix once per second, so allow two missed fixes
 // before Auto falls back to the internal receiver.
@@ -50,6 +53,8 @@ constexpr uint32_t kBleGpsFixMaxAgeMs = 3000U;
 [[nodiscard]] bool isForwardedBleGpsSentence(const char* line, size_t len);
 
 // The source loop() last fed into `gps`, for the menu. Core 1 only.
+// Simulated also tells the vario not to calibrate QNH from the made-up
+// altitude, and loop() not to set the clock from it.
 [[nodiscard]] GpsActiveSource gpsActiveSource();
 void setGpsActiveSource(GpsActiveSource source);
 

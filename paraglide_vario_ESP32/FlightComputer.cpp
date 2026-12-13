@@ -503,15 +503,45 @@ void setup() {
     playFeedbackTone(300.0f, 700);
   }
 }
+// This device's own altitude for the FANET test: the baro once trusted,
+// otherwise the last altitude the real GPS gave before the test took over
+// `gps` (whose altitude is then the test flight's). Updated every pass by
+// drainGpsSources(), before the test's fix is fed in.
+static float fanetTestOwnAltM = 0.0f;
+
+static const char* gpsSourceName(GpsActiveSource source) {
+  switch (source) {
+    case GpsActiveSource::Ble: return "BLE";
+    case GpsActiveSource::Simulated: return "FANET test flight";
+    case GpsActiveSource::Internal:
+    default: return "internal";
+  }
+}
+
 // Feeds `gps` from whichever receiver selectGpsSource() picks (menu:
-// Connections > Bluetooth > GPS Source). Both streams are always drained,
-// so the inactive one never backs up, and the BLE stream always feeds
-// bleGps so Auto can tell when the BLE GPS has a fresh fix.
+// Connections > Bluetooth > GPS Source), or from the FANET test flight
+// while that runs. Both streams are always drained, so the inactive one
+// never backs up, and the BLE stream always feeds bleGps so Auto can tell
+// when the BLE GPS has a fresh fix.
 static void drainGpsSources() {
+  static float lastRealGpsAltM = 0.0f;
+  if (gpsActiveSource() != GpsActiveSource::Simulated && gps.altitude.isValid()) {
+    lastRealGpsAltM = (float)gps.altitude.meters();
+  }
+  fanetTestOwnAltM = baroAltitudeTrusted() ? currentAltitudeM : lastRealGpsAltM;
+
   const GpsActiveSource source =
-    selectGpsSource(gpsSourceMode, gpsFixIsFresh(bleGps, kBleGpsFixMaxAgeMs));
+    fanetTestFlightActive()
+      ? GpsActiveSource::Simulated
+      : selectGpsSource(gpsSourceMode, gpsFixIsFresh(bleGps, kBleGpsFixMaxAgeMs));
   if (source != gpsActiveSource()) {
-    Serial.printf("[GPS] Source: %s\n", source == GpsActiveSource::Ble ? "BLE" : "internal");
+    Serial.printf("[GPS] Source: %s\n", gpsSourceName(source));
+    if (gpsActiveSource() == GpsActiveSource::Simulated) {
+      // Drop the test flight's fix (and its date/time, which came from our
+      // own clock) so nothing reads it as real; the receiver refills it
+      // within a second.
+      gps = TinyGPSPlus();
+    }
     setGpsActiveSource(source);
   }
 
@@ -531,6 +561,12 @@ static void drainGpsSources() {
   while (Serial1.available() > 0) {
     const char c = static_cast<char>(Serial1.read());
     if (source == GpsActiveSource::Internal) gps.encode(c);
+  }
+
+  if (source == GpsActiveSource::Simulated) {
+    char nmea[kFanetTestNmeaMaxLen];
+    const size_t len = fanetTestFlightGpsNmea(fanetTestOwnAltM, nmea, sizeof(nmea));
+    for (size_t i = 0U; i < len; ++i) gps.encode(nmea[i]);
   }
 }
 
@@ -576,7 +612,8 @@ void loop() {
     (baroIsFresh() && isfinite(currentPressureAltStdM))
       ? currentPressureAltStdM * 3.28084f
       : gps.altitude.feet();
-  if (!gpsClockSyncedThisBoot && gps.date.isValid() && gps.time.isValid() && gps.date.age() < 2000 && gps.time.age() < 2000 && syncClockFromGPS()) {
+  // Not from the FANET test flight: its date/time is our own clock.
+  if (!gpsClockSyncedThisBoot && gpsActiveSource() != GpsActiveSource::Simulated && gps.date.isValid() && gps.time.isValid() && gps.date.age() < 2000 && gps.time.age() < 2000 && syncClockFromGPS()) {
     gpsClockSyncedThisBoot = true;
   }
   // Publish lat/lon/altitude together as one snapshot for the airspace
@@ -630,9 +667,7 @@ void loop() {
   // simulated aircraft -- see updateFanetTestFlight().
   bool fanetTestFed = false;
   if (fanetRadioOK && fanetEnabled) {
-    const float ownAltM = baroAltitudeTrusted() ? currentAltitudeM
-                          : (gps.altitude.isValid() ? (float)gps.altitude.meters() : 0.0f);
-    fanetTestFed = updateFanetTestFlight((int32_t)lroundf(ownAltM));
+    fanetTestFed = updateFanetTestFlight((int32_t)lroundf(fanetTestOwnAltM));
   }
   if (!fanetTestFed && fanetRadioOK && fanetEnabled && gps.location.isValid() && gps.location.age() < 2000) {
     // Prefer the QNH-calibrated baro altitude once available, same
