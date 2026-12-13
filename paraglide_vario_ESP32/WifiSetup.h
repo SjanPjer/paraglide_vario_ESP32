@@ -21,6 +21,10 @@
 //   5. The network is stored in flash (addSavedWifiNetwork(),
 //      wifi_manager.h), the hotspot closes, and the vario connects to it.
 //
+// The same page also has a "Pilot name" field: the name sent over FANET
+// (setFanetPilotName(), FanetMessaging.h). Saving it keeps the hotspot
+// open.
+//
 // Runs in its own small Core 0 task while active, so page loads stay
 // quick (backgroundTask() only loops every 500ms) and Core 1 is never
 // touched. Normal WiFi (ADS-B, weather, Export Files) is paused while

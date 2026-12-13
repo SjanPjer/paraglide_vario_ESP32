@@ -183,6 +183,7 @@ void setFanetEnabled(bool enabled) {
       fanet.onTracking(onFanetTracking);
       fanet.onWeather(onFanetWeather);
       fanet.onMessage(onFanetMessageReceived);
+      fanet.onName(onFanetNameReceived);
       fanet.setBeaconIntervalMs(FANET_BEACON_INTERVAL_MS);
       Serial.println("FANET RADIO INITIALIZED (enabled from menu)");
     } else {

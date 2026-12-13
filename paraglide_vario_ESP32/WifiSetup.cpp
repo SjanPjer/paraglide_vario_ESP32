@@ -3,6 +3,7 @@
 #include "settings.h"      // wifiEnabled
 #include "FileServer.h"    // isFileServerRunning(), stopFileServer()
 #include "menu.h"          // displayDirty
+#include "FanetMessaging.h"  // getFanetPilotName(), setFanetPilotName()
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -182,7 +183,21 @@ static void handleRoot() {
           "<p class=\"note\">Leave blank for an open network. Phone hotspots must be set to "
           "2.4&nbsp;GHz &ndash; the vario can't use 5&nbsp;GHz.</p>"
           "<button type=\"submit\">Save &amp; connect</button></form>"
-          "<p><a href=\"/rescan\">Scan again</a></p>"
+          "<p><a href=\"/rescan\">Scan again</a></p>";
+
+  // Separate form, so saving a name doesn't close the hotspot.
+  char pilotName[FANET_MAX_NAME_LEN + 1];
+  getFanetPilotName(pilotName, sizeof(pilotName));
+  html += "<h1>Pilot name</h1>"
+          "<form method=\"POST\" action=\"/name\">"
+          "<input type=\"text\" name=\"name\" maxlength=\"" FANET_MAX_NAME_LEN_STR "\" "
+          "autocorrect=\"off\" placeholder=\"Your name\" value=\"";
+  html += htmlEscape(pilotName);
+  html += "\">"
+          "<p class=\"note\">Sent over FANET, so other pilots see this name instead of "
+          "the vario's number. Up to " FANET_MAX_NAME_LEN_STR " letters, digits and plain "
+          "punctuation (no accents). Leave it empty to send no name.</p>"
+          "<button type=\"submit\">Save name</button></form>"
           "<p class=\"note\"><b>Tips:</b> If this page closes, reopen "
           "<b>192.168.4.1</b> in your browser. If your phone keeps dropping the "
           "Vario-Setup WiFi, turn its mobile data off until you've finished.</p>"
@@ -266,6 +281,32 @@ static void handleSave() {
   setupServer.send(200, "text/html", html);
 }
 
+static void handleName() {
+  lastActivityMs = millis();
+
+  String name = setupServer.arg("name");
+  if (!setFanetPilotName(name.c_str())) {
+    sendErrorPage("That name can't be used. Use up to " FANET_MAX_NAME_LEN_STR
+                  " letters, digits, spaces and plain punctuation, without accents.");
+    return;
+  }
+
+  char saved[FANET_MAX_NAME_LEN + 1];
+  getFanetPilotName(saved, sizeof(saved));
+
+  String html;
+  appendPageHead(html, "Vario WiFi Setup", false);
+  if (saved[0] == '\0') {
+    html += "<h1>Name cleared</h1><p>The vario no longer sends a name.</p>";
+  } else {
+    html += "<h1>Name saved</h1><p>The vario now sends <b>";
+    html += htmlEscape(saved);
+    html += "</b> as your name over FANET.</p>";
+  }
+  html += "<p><a href=\"/\">Back to WiFi setup</a></p></body></html>";
+  setupServer.send(200, "text/html", html);
+}
+
 // Anything else -- including the "is there internet?" checks phones make
 // when they join a WiFi network -- is redirected to the setup page. That
 // redirect is what makes most phones pop the page up automatically.
@@ -344,6 +385,7 @@ static void setupTask(void*) {
   if (!routesRegistered) {
     setupServer.on("/", HTTP_GET, handleRoot);
     setupServer.on("/save", HTTP_POST, handleSave);
+    setupServer.on("/name", HTTP_POST, handleName);
     setupServer.on("/rescan", HTTP_GET, handleRescan);
     setupServer.onNotFound(handleRedirect);
     routesRegistered = true;

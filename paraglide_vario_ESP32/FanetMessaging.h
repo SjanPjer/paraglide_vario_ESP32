@@ -24,6 +24,16 @@
 //     can show it, and plays a one-shot alert tone. Only the single
 //     most recent message is kept -- no history, no persistence.
 //
+//   - Names: onFanetNameReceived() is registered with fanet.onName()
+//     next to onMessage(). It remembers the latest name per sender in a
+//     small table so the banner can say who a message is from instead of
+//     a hex address -- see fanetNameFor().
+//
+//   - Own name: the pilot name typed on the Vario-Setup page
+//     (WifiSetup.cpp) is stored here and broadcast as a FANET Name packet
+//     by updateFanetNameBeacon(), so other devices show it instead of
+//     this vario's address.
+//
 //   - Sending: sendFanetMessagePreset(), called from the menu (FANET
 //     Messaging, menu.cpp).
 //
@@ -59,15 +69,24 @@ bool sendFanetMessagePreset(uint8_t index);
 // Receiving
 // -----------------------------------------------------
 
-// How long a received message's banner stays on screen after arriving
-// -- see drawFanetMessageBanner(), DrawPages.cpp.
+// How long a received message's banner stays on screen -- counted from
+// the first time it is actually drawn, not from when it arrived, so a
+// message that comes in while the menu is open (or while an airspace
+// warning holds the banner slot) is still shown in full afterwards.
+// See drawFanetMessageBanner(), DrawPages.cpp.
 #define FANET_MESSAGE_BANNER_MS (10UL * 1000UL)
+
+// A message that still hasn't been shown this long after arriving is
+// dropped instead -- "Thermal here" means little half an hour later.
+#define FANET_MESSAGE_MAX_WAIT_MS (5UL * 60UL * 1000UL)
 
 struct FanetMessageEvent {
   bool valid;
   FanetAddress src;
   char text[FANET_MAX_MESSAGE_LEN + 1];
   unsigned long receivedMs;
+  bool shown;              // drawn at least once
+  unsigned long shownMs;   // when it was first drawn (valid once shown)
 };
 
 // The single most recently received message (if any) -- read directly
@@ -78,6 +97,56 @@ extern FanetMessageEvent lastFanetMessage;
 // Registered with fanet.onMessage() -- matches FanetMessageCallback's
 // signature (Fanet.h).
 void onFanetMessageReceived(const FanetAddress& src, const FanetMessage& msg, float rssi, float snr);
+
+// -----------------------------------------------------
+// Sender names
+// -----------------------------------------------------
+
+// How many senders' names are remembered. When full, the name heard
+// longest ago is replaced.
+#define FANET_NAME_TABLE_SIZE 16
+
+// Registered with fanet.onName() -- matches FanetNameCallback's
+// signature (Fanet.h). Names are kept whether or not messaging is
+// enabled, so they're already known if it's switched on later.
+void onFanetNameReceived(const FanetAddress& src, const FanetName& name, float rssi, float snr);
+
+// The last name heard from src, or nullptr if none has been heard yet.
+// The pointer stays valid until the next onFanetNameReceived() call.
+const char* fanetNameFor(const FanetAddress& src);
+
+// -----------------------------------------------------
+// Own pilot name
+// -----------------------------------------------------
+//
+// Set from the Vario-Setup page, which runs in its own task on Core 0,
+// and read on Core 1 -- so unlike everything else in this file the name
+// is guarded by a critical section. Kept in NVS under its own namespace
+// (not saveSettings()'s), so Core 0 never touches the settings
+// Preferences object.
+
+// How often the name goes out once set. Other FANET devices send theirs
+// every few minutes too; a receiver that has just met us waits at most
+// this long to learn it.
+#define FANET_NAME_BEACON_INTERVAL_MS (4UL * 60UL * 1000UL)
+
+// Reads the stored name from NVS. Call once from setup().
+void loadFanetPilotName();
+
+// Stores name (leading/trailing spaces removed) and broadcasts it soon.
+// Empty clears it, and stops the broadcasts. Returns false, changing
+// nothing, if it is longer than FANET_MAX_NAME_LEN or has characters
+// other than printable ASCII (the display font and other devices may
+// not show anything else). Safe to call from either core.
+bool setFanetPilotName(const char* name);
+
+// Copies the current name ("" if none) into out.
+void getFanetPilotName(char* out, size_t outLen);
+
+// Call every loop() pass next to fanet.update(), while FANET is up.
+// Sends the name shortly after start-up, right after it changes, and
+// every FANET_NAME_BEACON_INTERVAL_MS after that.
+void updateFanetNameBeacon();
 
 // -----------------------------------------------------
 // .ino-owned globals this file needs (defined in the main .ino).
