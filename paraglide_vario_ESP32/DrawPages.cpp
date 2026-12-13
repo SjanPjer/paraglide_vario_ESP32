@@ -2795,13 +2795,15 @@ void drawADSBPage() {
     }
     labelCount++;
 
-    char dataTag[24];
+    char dataTag[32];
 
     if (s.isFanet) {
-      // Climb rate is far more relevant than flight level for a nearby
-      // paraglider/paramotor -- and the FANET address doubles as a
-      // visual "this is FANET, not ADS-B" cue next to the marker.
-      snprintf(dataTag, sizeof(dataTag), "PG %s %+.1fm/s", s.label, s.climbMs);
+      // Ground speed and climb rate are far more relevant than flight level
+      // for a nearby paraglider/paramotor -- and the FANET address doubles
+      // as a visual "this is FANET, not ADS-B" cue next to the marker. The
+      // speed is in the pilot's unit, like the own ground speed readout.
+      snprintf(dataTag, sizeof(dataTag), "%s %d%s %+.1fm/s", s.label,
+               (int)roundf(speedKphToDisplay(s.speedKt * 1.852f)), speedUnitLabel(), s.climbMs);
     } else {
       float flightLevelFloat = s.altFeet / 1000.0f;
       if (flightLevelFloat < 0.0f) flightLevelFloat = 0.0f;
