@@ -6,7 +6,7 @@
 
 // =====================================================
 // Gestures:
-//   Menu closed: short press cycles the 3 active pages; double press opens
+//   Menu closed: short press cycles the active pages (hidden ones skipped); double press opens
 //                the menu; holding 3s toggles the vario mute.
 //   Menu open:   short press moves the selection down (wraps); holding 2s
 //                selects the highlighted item, except the alert-volume
@@ -26,6 +26,12 @@
 // value also sets the latency added to ordinary page-cycle/menu-navigate
 // presses.
 
+// False for a slot whose page is switched off -- the Weather page when
+// weatherPageEnabled (settings.h) is off. Short presses skip it and the
+// top bar draws no dot for it. Slot 0, the main page, is always shown.
+bool activePageSlotShown(uint8_t slot);
 void advanceActivePage();
 void jumpToActivePage(Page page);
+// Moves to the main page if the current one has just been switched off.
+void leaveHiddenActivePage();
 void updatePageButton();

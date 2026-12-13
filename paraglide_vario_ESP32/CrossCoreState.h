@@ -18,6 +18,11 @@ struct PositionSnapshot {
                            // lat/lon above still hold whatever the last fix was, stale or not.
                            // Used by ADS-B/weather so they run off the last known position
                            // instead of skipping a poll just because the fix is momentarily stale.
+  bool isDefault = false; // lat/lon are defaultGpsLat/Lon (settings.h), not a GPS position: the GPS
+                           // has not had a fix yet this boot. Pages that use it must say "NO GPS FIX".
+
+  // lat/lon hold somewhere to work from: a real (possibly stale) fix or the default.
+  [[nodiscard]] bool hasPosition() const { return everValid || isDefault; }
 };
 
 // Published by performADSBUpdate() (Core 0) each poll, alongside

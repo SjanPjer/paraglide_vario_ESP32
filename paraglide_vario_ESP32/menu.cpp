@@ -8,6 +8,7 @@
 #include "ble_manager.h"
 #include "VoiceAlert.h"
 #include "Gps.h"
+#include "PageButton.h"  // leaveHiddenActivePage()
 #include "secrets.h"
 #include <FS.h>
 #include <SD_MMC.h>
@@ -312,11 +313,17 @@ static int wifiDeviceSavedSlot(uint8_t nth) {  // nth forgettable network -> slo
   return -1;
 }
 
+// Config > Default Pos only stores a real, current position.
+static bool menuHasFreshGpsFix() {
+  return gpsFixIsFresh(gps, 2000U);
+}
+
 static uint8_t getMenuItemCount(MenuScreen screen) {
   switch (screen) {
     case MENU_SCREEN_MAIN: return 8;
     case MENU_SCREEN_MAIN_PAGE_SELECT: return 2;
-    case MENU_SCREEN_CONFIG: return 7;
+    case MENU_SCREEN_CONFIG: return 8;
+    case MENU_SCREEN_DEFAULT_POS: return 3;
     case MENU_SCREEN_LIFT_THRESHOLD: return LIFT_THRESHOLD_CHOICE_COUNT;
     case MENU_SCREEN_CONFIG_TIME: return TIMEZONE_CHOICE_COUNT;
     case MENU_SCREEN_UNITS: return 2;
@@ -340,7 +347,7 @@ static uint8_t getMenuItemCount(MenuScreen screen) {
     case MENU_SCREEN_ADSB_ALERT_VOLUME: return ADSB_ALERT_VOLUME_CHOICE_COUNT;
     case MENU_SCREEN_ADSB_RANGE_RINGS: return ADSB_RING_CHOICE_COUNT;
     case MENU_SCREEN_ADSB_AIRSPACE_LINES: return 3;
-    case MENU_SCREEN_WEATHER_SETTINGS: return 3;
+    case MENU_SCREEN_WEATHER_SETTINGS: return 4;
     case MENU_SCREEN_WEATHER_POLL_INTERVAL: return WEATHER_POLL_CHOICE_COUNT;
     case MENU_SCREEN_WEATHER_STATIONS_SHOWN: return WEATHER_STATIONS_CHOICE_COUNT;
     case MENU_SCREEN_WEATHER_SOURCE: return 2;
@@ -365,6 +372,7 @@ static const char* getMenuTitle(MenuScreen screen) {
     case MENU_SCREEN_VARIO_BEEP_CLIMB_VOL: return "CLIMB VOLUME";
     case MENU_SCREEN_VARIO_BEEP_SINK_VOL: return "SINK VOLUME";
     case MENU_SCREEN_SCREEN: return "SCREEN";
+    case MENU_SCREEN_DEFAULT_POS: return "DEFAULT POSITION";
     case MENU_SCREEN_CONNECTIONS: return "CONNECTIONS";
     case MENU_SCREEN_FANET_MESSAGING: return "FANET MESSAGING";
     case MENU_SCREEN_WIFI_LIST: return "WIFI";
@@ -443,6 +451,16 @@ static void getMenuItemLabel(MenuScreen screen, uint8_t index, char* buf, size_t
         case 4: snprintf(buf, buflen, "Lift Threshold"); break;
         case 5: snprintf(buf, buflen, "Screen"); break;
         case 6: snprintf(buf, buflen, "EGT Display: %s", paramotorShowEgt ? "On" : "Off"); break;
+        case 7: snprintf(buf, buflen, "Default Pos"); break;
+      }
+      break;
+    case MENU_SCREEN_DEFAULT_POS:
+      switch (index) {
+        case 0: snprintf(buf, buflen, "%.4f, %.4f", defaultGpsLat, defaultGpsLon); break;
+        case 1:
+          snprintf(buf, buflen, "%s", menuHasFreshGpsFix() ? "Save Current Fix" : "Save: no GPS fix");
+          break;
+        case 2: snprintf(buf, buflen, "Reset to Factory"); break;
       }
       break;
     case MENU_SCREEN_LIFT_THRESHOLD:
@@ -686,8 +704,12 @@ static void getMenuItemLabel(MenuScreen screen, uint8_t index, char* buf, size_t
       break;
     }
     case MENU_SCREEN_WEATHER_SETTINGS: {
+      if (index == 0) {
+        snprintf(buf, buflen, "Weather Page: %s", weatherPageEnabled ? "On" : "Off");
+        break;
+      }
       static const char* items[] = { "Poll Interval", "Stations Shown", "Source" };
-      snprintf(buf, buflen, "%s", items[index]);
+      snprintf(buf, buflen, "%s", items[index - 1]);
       break;
     }
     case MENU_SCREEN_WEATHER_POLL_INTERVAL: {
@@ -787,8 +809,33 @@ static void selectMenuItem(MenuScreen screen, uint8_t index) {
           displayDirty = true;
           playFeedbackTone(600.0f, 50);
           return;
+        case 7: pushMenuScreen(MENU_SCREEN_DEFAULT_POS); break;
       }
       playFeedbackTone(900.0f, 80);
+      return;
+
+    // Stays on this screen after each action, so the coordinates on row 0
+    // show the result straight away.
+    case MENU_SCREEN_DEFAULT_POS:
+      switch (index) {
+        case 0:  // the coordinates themselves -- nothing to do
+          return;
+        case 1:
+          if (!menuHasFreshGpsFix()) {
+            playFeedbackTone(300.0f, 60);
+            return;
+          }
+          defaultGpsLat = gps.location.lat();
+          defaultGpsLon = gps.location.lng();
+          break;
+        case 2:
+          defaultGpsLat = DEFAULT_GPS_LAT_FACTORY;
+          defaultGpsLon = DEFAULT_GPS_LON_FACTORY;
+          break;
+      }
+      saveSettings();
+      displayDirty = true;
+      playFeedbackTone(1100.0f, 120);
       return;
 
     case MENU_SCREEN_LIFT_THRESHOLD:
@@ -1165,9 +1212,19 @@ static void selectMenuItem(MenuScreen screen, uint8_t index) {
 
     case MENU_SCREEN_WEATHER_SETTINGS:
       switch (index) {
-        case 0: pushMenuScreen(MENU_SCREEN_WEATHER_POLL_INTERVAL); break;
-        case 1: pushMenuScreen(MENU_SCREEN_WEATHER_STATIONS_SHOWN); break;
-        case 2: pushMenuScreen(MENU_SCREEN_WEATHER_SOURCE); break;
+        case 0:
+          // Cycles in place, like FANET's On/Off. Off drops the Weather
+          // page from the page cycle and stops the Zephyr download (see
+          // weatherPageEnabled in settings.h).
+          weatherPageEnabled = !weatherPageEnabled;
+          leaveHiddenActivePage();
+          saveSettings();
+          displayDirty = true;
+          playFeedbackTone(600.0f, 50);
+          return;
+        case 1: pushMenuScreen(MENU_SCREEN_WEATHER_POLL_INTERVAL); break;
+        case 2: pushMenuScreen(MENU_SCREEN_WEATHER_STATIONS_SHOWN); break;
+        case 3: pushMenuScreen(MENU_SCREEN_WEATHER_SOURCE); break;
       }
       playFeedbackTone(900.0f, 80);
       return;

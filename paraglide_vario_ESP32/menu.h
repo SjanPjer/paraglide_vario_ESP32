@@ -27,7 +27,8 @@ enum Page { PAGE_PARAGLIDER = 0,
 
 // Only 3 pages are cycled through with a short press. Slot 0 is the "main"
 // page and is swappable between Paraglider and Paramotor from the menu;
-// slots 1 and 2 are fixed at Weather and ADS-B.
+// slots 1 and 2 are fixed at Weather and ADS-B. The Weather slot is skipped
+// while weatherPageEnabled (settings.h) is off -- see activePageSlotShown().
 #define ACTIVE_PAGE_COUNT 3
 
 extern Page currentPage;
@@ -54,8 +55,12 @@ extern uint8_t activePageIndex;
 //   |     |                    in 0.1 m/s steps; default 0.1)
 //   |     |-- SCREEN         ("GPS Top" / "GPS Bottom" -- 180-degree
 //   |     |                    display flip; see applyScreenOrientation())
-//   |     `-- (EGT Display toggle, cycled in place -- persisted; shows
-//   |                          optional EGT beside CHT on Paramotor page)
+//   |     |-- (EGT Display toggle, cycled in place -- persisted; shows
+//   |     |                    optional EGT beside CHT on Paramotor page)
+//   |     `-- DEFAULT_POS     (the position the ADS-B/Weather pages use
+//   |                          before the first GPS fix -- see
+//   |                          defaultGpsLat in settings.h. Save Current
+//   |                          Fix / Reset to Factory)
 //   |-- CONNECTIONS
 //   |     |-- WIFI              (On/Off toggle, cycled in place --
 //   |     |                      persisted; see setWifiRadioEnabled()
@@ -126,6 +131,9 @@ extern uint8_t activePageIndex;
 //   |           |-- CFZ (On/Off)
 //   |           `-- MBZ (On/Off)
 //   |-- WEATHER_SETTINGS
+//   |     |-- (Weather Page: On/Off, cycled in place -- persisted; Off
+//   |     |    hides the page and stops the Zephyr download, see
+//   |     |    weatherPageEnabled in settings.h)
 //   |     |-- WEATHER_POLL_INTERVAL   (Zephyr station poll cadence)
 //   |     |-- WEATHER_STATIONS_SHOWN  (how many stations to display)
 //   |     `-- WEATHER_SOURCE          ("FANET" / "Zephyr" -- preferred
@@ -192,7 +200,8 @@ enum MenuScreen {
   MENU_SCREEN_FANET_MESSAGING,
   MENU_SCREEN_WIFI_SETUP,
   MENU_SCREEN_WIFI_FORGET,
-  MENU_SCREEN_ADSB_AIRSPACE_LINES
+  MENU_SCREEN_ADSB_AIRSPACE_LINES,
+  MENU_SCREEN_DEFAULT_POS
 };
 
 extern bool menuActive;

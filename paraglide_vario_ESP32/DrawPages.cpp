@@ -14,6 +14,7 @@
 #include "AdsbClient.h"
 #include "TrafficIcons.h"
 #include "wifi_manager.h"  // wifiConnected
+#include "PageButton.h"    // activePageSlotShown()
 
 // How much of the page the top banner covers this frame: see the definition.
 static int topBannerHeightPx();
@@ -33,6 +34,30 @@ static bool getDisplayAglM(float& aglM) {
                             baroFresh && gpsFresh && groundElevationValid;
   const float currentAglM = currentAltitudeM - (groundElevationFt / 3.28084f);
   return aglDisplayBuffer.update(sourcesValid, currentAglM, millis(), aglM);
+}
+
+// The ADS-B and Weather pages work from sharedPosition, which without a
+// fresh fix is the last known position or, before the first fix of this
+// boot, the default position (settings.h). They say so with these.
+static bool gpsFixMissing() {
+  return !sharedPosition.valid;
+}
+
+static const char* gpsPositionSourceLabel() {
+  return sharedPosition.isDefault ? "Default pos" : "Last known pos";
+}
+
+// Full-width inverted strip: "NO GPS FIX - Default pos".
+static void drawNoGpsFixStrip(int y, int h) {
+  char text[40];
+  snprintf(text, sizeof(text), "NO GPS FIX - %s", gpsPositionSourceLabel());
+  u8g2.setFont(u8g2_font_helvB10_tf);
+  u8g2.setDrawColor(1);
+  u8g2.drawBox(0, y, SCREEN_W, h);
+  u8g2.setDrawColor(0);
+  const int textW = u8g2.getStrWidth(text);
+  u8g2.drawStr((SCREEN_W - textW) / 2, y + (h + u8g2.getFontAscent()) / 2, text);
+  u8g2.setDrawColor(1);
 }
 
 // Used only by drawADSBPage() below: one aircraft as it should appear this
@@ -90,18 +115,23 @@ void drawTopBar() {
   const int dotSpacing = 12;
   const int dotY = barH / 2;
 
+  // One dot per shown page -- a switched-off Weather page gets none.
+  int dotCount = 0;
   for (int i = 0; i < ACTIVE_PAGE_COUNT; i++) {
-    int cx = x + i * dotSpacing;
+    if (!activePageSlotShown(i)) continue;
+
+    int cx = x + dotCount * dotSpacing;
 
     if (i == activePageIndex) {
       u8g2.drawDisc(cx, dotY, dotRadius);
     } else {
       u8g2.drawCircle(cx, dotY, dotRadius);
     }
+    dotCount++;
   }
 
   // Leave some room after the page dots.
-  x += (ACTIVE_PAGE_COUNT - 1) * dotSpacing + dotRadius + 10;
+  x += (dotCount - 1) * dotSpacing + dotRadius + 10;
 
 
   // =========================================================
@@ -926,9 +956,11 @@ void drawWeatherPage() {
 
     // No mutex needed for fanetWeatherStations[] here -- see the
     // FanetWeatherStation comment in DrawPages.h.
-    bool haveFix = gps.location.isValid();
-    float myLat = haveFix ? (float)gps.location.lat() : 0.0f;
-    float myLon = haveFix ? (float)gps.location.lng() : 0.0f;
+    // Last known or default position without a fresh fix -- the page
+    // then says "NO GPS FIX" (see drawNoGpsFixStrip()).
+    bool haveFix = sharedPosition.hasPosition();
+    float myLat = haveFix ? (float)sharedPosition.lat : 0.0f;
+    float myLon = haveFix ? (float)sharedPosition.lon : 0.0f;
 
     int slot = 0;
 
@@ -1006,8 +1038,16 @@ void drawWeatherPage() {
   // below (see step 7), rather than every line being a fixed offset
   // stacked from the top the way it used to be.
   // ---------------------------------------------------------
+  // Without a fresh fix, a strip along the bottom says the distances are
+  // measured from the last known or the default position.
+  const int NO_FIX_STRIP_H = 24;
+  const bool showNoFixStrip = gpsFixMissing();
+  if (showNoFixStrip) {
+    drawNoGpsFixStrip(SCREEN_H - NO_FIX_STRIP_H, NO_FIX_STRIP_H);
+  }
+
   const int startY = TOP_BAR_HEIGHT_PX + topBannerHeightPx();
-  const int availableHeight = SCREEN_H - startY;
+  const int availableHeight = SCREEN_H - startY - (showNoFixStrip ? NO_FIX_STRIP_H : 0);
 
   const int rowHeight =
     availableHeight / weatherStationsShown;
@@ -1032,7 +1072,7 @@ void drawWeatherPage() {
     u8g2.setFont(u8g2_font_helvB18_tf);
 
     const char* msg = "No Weather Data";
-    if (!sharedPosition.everValid) {
+    if (!sharedPosition.hasPosition()) {
       msg = "Waiting for GPS fix";
     } else if (!wifiConnected) {
       msg = "No WiFi";
@@ -2409,10 +2449,12 @@ void drawADSBPage() {
   float MY_LAT = 0.0f;
   float MY_LON = 0.0f;
 
-  if (gps.location.isValid()) {
-    MY_LAT = gps.location.lat();
-    MY_LON = gps.location.lng();
-}
+  // The live fix, else the last known position, else the default position
+  // (see resolvePosition()) -- the page says "NO GPS FIX" for the last two.
+  if (sharedPosition.hasPosition()) {
+    MY_LAT = sharedPosition.lat;
+    MY_LON = sharedPosition.lon;
+  }
 
   if (gps.course.isValid() && gps.course.age() < 4000 && gps.speed.knots() > 2.0f) {
     gliderHeading = (float)gps.course.deg();
@@ -2425,9 +2467,9 @@ void drawADSBPage() {
   // 2. Gather every known aircraft at its estimated current position. All
   // the trig/SPI rendering below runs without holding the mutex, so a slow
   // redraw can never make the Core 0 background task wait, and vice versa.
-  // Without a GPS fix there's no centre to plot anything around.
+  // Without any position there's no centre to plot anything around.
   const unsigned long trafficNowMs = millis();
-  const bool haveGpsFix = sharedPosition.everValid;
+  const bool haveGpsFix = sharedPosition.hasPosition();
   const int snapshotCount = haveGpsFix ? buildTrafficSnapshot(MY_LAT, MY_LON, trafficNowMs) : 0;
 
   // 3. Work out what those aircraft mean for this frame: the nearest one that
@@ -2587,6 +2629,28 @@ void drawADSBPage() {
   // why this isn't in drawDashboard() alongside drawAirspaceWarning().
   drawAirspaceInfoBar();
 
+  // No fresh GPS fix: say so, and whether the rings are centred on the last
+  // known or the default position. Bottom-left, clear of the range ring and
+  // of the connection message on the right. Drawn last (both at the
+  // no-traffic return and at the end), so nothing covers it.
+  ScreenRect noFixRect = { 0, 0, 0, 0 };
+  if (gpsFixMissing()) {
+    u8g2.setFont(u8g2_font_helvB10_tf);
+    const int boxW = max(u8g2.getStrWidth("NO GPS FIX"), u8g2.getStrWidth(gpsPositionSourceLabel())) + 8;
+    const int boxH = 30;
+    noFixRect = { 4, (int16_t)(SCREEN_H - bottomBarH - boxH - 2), (int16_t)boxW, (int16_t)boxH };
+  }
+  auto drawNoFixBox = [&]() {
+    if (noFixRect.w == 0) return;
+    u8g2.setFont(u8g2_font_helvB10_tf);
+    u8g2.setDrawColor(1);
+    u8g2.drawBox(noFixRect.x, noFixRect.y, noFixRect.w, noFixRect.h);
+    u8g2.setDrawColor(0);
+    u8g2.drawStr(noFixRect.x + 4, noFixRect.y + 13, "NO GPS FIX");
+    u8g2.drawStr(noFixRect.x + 4, noFixRect.y + 27, gpsPositionSourceLabel());
+    u8g2.setDrawColor(1);
+  };
+
   // While the connection is down, say so and say it's being worked on, even
   // with aircraft still on the page: their positions are only estimates now.
   // Sits at the bottom-right, above where the airspace bar starts.
@@ -2638,6 +2702,7 @@ void drawADSBPage() {
     // Aircraft beyond the ring can still be on screen, in the corners.
     if (snapshotCount == 0) {
       drawCompassAndRingLabels();
+      drawNoFixBox();
       return;
     }
   }
@@ -2652,7 +2717,8 @@ void drawADSBPage() {
   };
   static PlottedAircraft plotted[MAX_DISPLAYED_AIRCRAFT];
   // Room for a label and an icon per aircraft, plus the own-ship arrow, the
-  // two fixed readouts, the connection and status messages and the two banners.
+  // two fixed readouts, the connection, status and no-GPS-fix messages and the
+  // two banners.
   static ScreenRect obstacles[2 * MAX_DISPLAYED_AIRCRAFT + 8];
   int plottedCount = 0;
   int obstacleCount = 0;
@@ -2662,6 +2728,7 @@ void drawADSBPage() {
   obstacles[obstacleCount++] = { (int16_t)gsX, (int16_t)gsY, (int16_t)gsW, (int16_t)gsH };
   obstacles[obstacleCount++] = connectionRect;  // zero-sized if there's no message
   obstacles[obstacleCount++] = statusRect;      // likewise
+  obstacles[obstacleCount++] = noFixRect;       // likewise
   obstacles[obstacleCount++] = { 0, (int16_t)TOP_BAR_HEIGHT_PX, (int16_t)SCREEN_W, (int16_t)topBannerH };
   obstacles[obstacleCount++] = { 0, (int16_t)(SCREEN_H - bottomBarH), (int16_t)SCREEN_W, (int16_t)bottomBarH };
 
@@ -2779,6 +2846,7 @@ void drawADSBPage() {
   // covers the case where that return fires. Both can run in a frame with
   // aircraft only beyond the rings, which just draws the same bar again.
   drawAirspaceInfoBar();
+  drawNoFixBox();
 }
 
 // =====================================================

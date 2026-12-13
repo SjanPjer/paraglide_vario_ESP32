@@ -13,19 +13,37 @@ const char* PAGE_NAMES[PAGE_COUNT] = { "GLDR", "WIND", "ADSB", "ENG" };
 Page activePages[ACTIVE_PAGE_COUNT] = { PAGE_PARAGLIDER, PAGE_WEATHER, PAGE_ADSB };
 uint8_t activePageIndex = 0;  // index into activePages[]; kept in sync with currentPage
 
+bool activePageSlotShown(uint8_t slot) {
+  if (slot >= ACTIVE_PAGE_COUNT) return false;
+  if (activePages[slot] == PAGE_WEATHER && !weatherPageEnabled) return false;
+  return true;
+}
+
 void advanceActivePage() {
-  activePageIndex = (activePageIndex + 1) % ACTIVE_PAGE_COUNT;
+  // Skips hidden slots. Slot 0 (the main page) is always shown, so this
+  // always finds one.
+  do {
+    activePageIndex = (activePageIndex + 1) % ACTIVE_PAGE_COUNT;
+  } while (!activePageSlotShown(activePageIndex));
   currentPage = activePages[activePageIndex];
   displayDirty = true;
   playFeedbackTone(PAGE_BEEP_FREQ, PAGE_BEEP_MS);
 }
+
+void leaveHiddenActivePage() {
+  if (activePageSlotShown(activePageIndex)) return;
+  activePageIndex = 0;
+  currentPage = activePages[0];
+  displayDirty = true;
+}
 // Jumps straight to a page if it's currently one of the 3 active slots
 // (used by the ADS-B intercept alert to force-switch to the traffic page),
 // keeping activePageIndex in sync so short-press cycling continues
-// correctly afterward. Does nothing if the page isn't currently active.
+// correctly afterward. Does nothing if the page isn't currently active or
+// is hidden.
 void jumpToActivePage(Page page) {
   for (uint8_t i = 0; i < ACTIVE_PAGE_COUNT; i++) {
-    if (activePages[i] == page) {
+    if (activePages[i] == page && activePageSlotShown(i)) {
       activePageIndex = i;
       currentPage = page;
       displayDirty = true;

@@ -18,6 +18,7 @@ public:
     int      getInt  (const char*, int d)      { return d; }
     uint32_t getUInt (const char*, uint32_t d) { return d; }
     float    getFloat(const char*, float d)    { return d; }
+    double   getDouble(const char*, double d)  { return d; }
     bool     getBool (const char*, bool d)     { return d; }
     String   getString(const char*, const char*) { return String(); }
     size_t   getString(const char*, char* value, size_t length)
@@ -31,6 +32,7 @@ public:
     void putInt   (const char*, int)         {}
     void putUInt  (const char*, uint32_t)    {}
     void putFloat (const char*, float)       {}
+    void putDouble(const char*, double)      {}
     void putBool  (const char*, bool)        {}
     size_t putString(const char*, const char* value)
     {

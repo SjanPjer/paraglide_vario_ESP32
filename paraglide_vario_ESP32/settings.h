@@ -316,6 +316,36 @@ enum GpsSourceMode { GPS_SOURCE_AUTO = 0,
 
 extern GpsSourceMode gpsSourceMode;
 
+// =====================================================
+// DEFAULT POSITION
+// Stands in for "where the pilot is" until the GPS produces its first real
+// fix of this boot (see PositionSnapshot::isDefault in CrossCoreState.h),
+// so the ADS-B and Weather pages already work indoors or right after
+// power-on. Those pages then say "NO GPS FIX" so it is never mistaken for
+// a real fix. It is never written to the IGC log, sent in FANET beacons,
+// or used for AGL, airspace or ADS-B alerts -- those wait for a real fix.
+// Changed from Config > Default Pos (stores the current GPS fix).
+// Persisted.
+// =====================================================
+constexpr double DEFAULT_GPS_LAT_FACTORY = 52.1326;  // centre of the Netherlands
+constexpr double DEFAULT_GPS_LON_FACTORY = 5.2913;
+
+extern double defaultGpsLat;
+extern double defaultGpsLon;
+
+// True for a finite latitude/longitude pair inside -90..90 / -180..180.
+[[nodiscard]] bool isPlausibleLatLon(double lat, double lon);
+
+// =====================================================
+// WEATHER PAGE ENABLE
+// Shows or hides the Weather page in the short-press page cycle, the way
+// fanetEnabled switches FANET. OFF also stops the Zephyr weather download
+// (see backgroundTask()), which saves WiFi traffic and heap where Zephyr
+// has no stations anyway. Changed from Weather Settings > Weather Page.
+// Persisted.
+// =====================================================
+extern bool weatherPageEnabled;
+
 // Wind speed, gust, and estimated airspeed readouts (Weather page and the
 // Paraglider page's WIND/AIRSPEED box) are converted with the same
 // speedKphToDisplay()/speedUnitLabel() used for GPS ground speed above,

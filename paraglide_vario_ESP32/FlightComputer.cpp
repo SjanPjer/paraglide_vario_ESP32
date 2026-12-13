@@ -583,14 +583,20 @@ void loop() {
   // missed update just waits for next pass (<50ms away) rather than
   // stalling loop(); the scanner only reads this every AIRSPACE_SCAN_INTERVAL_MS.
   if (backgroundDataMutex != nullptr && xSemaphoreTake(backgroundDataMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    sharedPosition.lat = gps.location.lat();
-    sharedPosition.lon = gps.location.lng();
+    // Until the GPS has had a fix this boot, lat/lon are the default
+    // position (settings.h) and isDefault says so -- see resolvePosition().
+    if (gps.location.isValid()) sharedPosition.everValid = true;  // sticky -- never cleared once set
+    const ResolvedPosition position = resolvePosition(sharedPosition.everValid,
+                                                      gps.location.lat(), gps.location.lng(),
+                                                      defaultGpsLat, defaultGpsLon);
+    sharedPosition.lat = position.lat;
+    sharedPosition.lon = position.lon;
+    sharedPosition.isDefault = position.isDefault;
     // Prefer the QNH-calibrated baro altitude (more precise once
     // calibrated); fall back to raw GPS altitude before calibration.
     sharedPosition.altFt = baroAltitudeTrusted()
                             ? (currentAltitudeM * 3.28084f) : gps.altitude.feet();
     sharedPosition.valid = gps.location.isValid() && gps.location.age() < 2000;
-    if (gps.location.isValid()) sharedPosition.everValid = true;  // sticky -- never cleared once set
     xSemaphoreGive(backgroundDataMutex);
   }
 

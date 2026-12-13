@@ -218,7 +218,10 @@ void backgroundTask(void* parameter) {
       // every poll after that reverts to the menu-adjustable weatherPollIntervalMs cadence.
       unsigned long weatherDueInterval = weatherFirstPollDone ? weatherPollIntervalMs : WEATHER_FIRST_POLL_DELAY_MS;
 
-      if (now - weatherTimerAnchor >= weatherDueInterval) {
+      // Weather page off (Weather Settings > Weather Page): nothing shows
+      // the stations, so don't download them. The anchor stays put, so
+      // switching the page back on polls on the next pass.
+      if (weatherPageEnabled && now - weatherTimerAnchor >= weatherDueInterval) {
         weatherTimerAnchor = now;
         weatherFirstPollDone = true;
         Serial.println("[MAIN] Calling weather update...");

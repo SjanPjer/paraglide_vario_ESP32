@@ -2,6 +2,7 @@
 // (used to feed a Stodeus UltraBip's NMEA into the shared `gps` object).
 #include <gtest/gtest.h>
 
+#include <math.h>
 #include <string.h>
 
 #include "EngineNmea.h"
@@ -117,4 +118,31 @@ TEST(GpsFixFreshness, JustDecodedFixIsFreshButNotWithZeroAllowance) {
   ASSERT_TRUE(parser.location.isValid());
   EXPECT_TRUE(gpsFixIsFresh(parser, kBleGpsFixMaxAgeMs));
   EXPECT_FALSE(gpsFixIsFresh(parser, 0U));
+}
+
+TEST(DefaultPosition, UsedUntilTheGpsHasHadAFix) {
+  const ResolvedPosition p = resolvePosition(false, 0.0, 0.0, 52.1326, 5.2913);
+  EXPECT_TRUE(p.isDefault);
+  EXPECT_DOUBLE_EQ(p.lat, 52.1326);
+  EXPECT_DOUBLE_EQ(p.lon, 5.2913);
+}
+
+TEST(DefaultPosition, GpsPositionWinsOnceItHasHadAFix) {
+  const ResolvedPosition p = resolvePosition(true, 48.1173, 11.516667, 52.1326, 5.2913);
+  EXPECT_FALSE(p.isDefault);
+  EXPECT_DOUBLE_EQ(p.lat, 48.1173);
+  EXPECT_DOUBLE_EQ(p.lon, 11.516667);
+}
+
+TEST(DefaultPosition, FactoryDefaultIsPlausible) {
+  EXPECT_TRUE(isPlausibleLatLon(DEFAULT_GPS_LAT_FACTORY, DEFAULT_GPS_LON_FACTORY));
+}
+
+TEST(DefaultPosition, RejectsOutOfRangeAndNaN) {
+  EXPECT_TRUE(isPlausibleLatLon(-90.0, -180.0));
+  EXPECT_TRUE(isPlausibleLatLon(90.0, 180.0));
+  EXPECT_FALSE(isPlausibleLatLon(90.01, 0.0));
+  EXPECT_FALSE(isPlausibleLatLon(0.0, -180.01));
+  EXPECT_FALSE(isPlausibleLatLon(NAN, 0.0));
+  EXPECT_FALSE(isPlausibleLatLon(0.0, NAN));
 }

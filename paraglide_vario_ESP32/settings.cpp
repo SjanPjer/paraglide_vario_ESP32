@@ -112,6 +112,17 @@ uint8_t weatherStationsShown = 4;
 WeatherSource weatherSource = WEATHER_SOURCE_ZEPHYR;
 GpsSourceMode gpsSourceMode = GPS_SOURCE_AUTO;
 
+double defaultGpsLat = DEFAULT_GPS_LAT_FACTORY;
+double defaultGpsLon = DEFAULT_GPS_LON_FACTORY;
+
+// Default on, matching the app's original behaviour.
+bool weatherPageEnabled = true;
+
+bool isPlausibleLatLon(double lat, double lon) {
+  // Written so NaN fails both comparisons.
+  return lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
+}
+
 bool buzzerMuted = false;
 
 // Default: WiFi on, matching the app's original always-on behaviour.
@@ -214,6 +225,11 @@ static void sanitizeLoadedSettings() {
     gpsSourceMode = GPS_SOURCE_AUTO;
     reject("gpsSourceMode");
   }
+  if (!isPlausibleLatLon(defaultGpsLat, defaultGpsLon)) {
+    defaultGpsLat = DEFAULT_GPS_LAT_FACTORY;
+    defaultGpsLon = DEFAULT_GPS_LON_FACTORY;
+    reject("defaultPos");
+  }
   if (mainPageSelection > 1) {
     mainPageSelection = 0;
     reject("mainPage");
@@ -264,6 +280,9 @@ void loadSettings() {
   weatherStationsShown = prefs.getUChar("wxStations", weatherStationsShown);
   weatherSource = (WeatherSource)prefs.getUChar("wxSource", (uint8_t)weatherSource);
   gpsSourceMode = (GpsSourceMode)prefs.getUChar("gpsSrc", (uint8_t)gpsSourceMode);
+  defaultGpsLat = prefs.getDouble("defLat", defaultGpsLat);
+  defaultGpsLon = prefs.getDouble("defLon", defaultGpsLon);
+  weatherPageEnabled = prefs.getBool("wxPageOn", weatherPageEnabled);
 
   String dem = prefs.getString("demFile", selectedDemFile);
   strncpy(selectedDemFile, dem.c_str(), DEM_FILENAME_MAX_LEN - 1);
@@ -345,6 +364,9 @@ void saveSettings() {
   prefs.putUChar("wxStations", weatherStationsShown);
   prefs.putUChar("wxSource", (uint8_t)weatherSource);
   prefs.putUChar("gpsSrc", (uint8_t)gpsSourceMode);
+  prefs.putDouble("defLat", defaultGpsLat);
+  prefs.putDouble("defLon", defaultGpsLon);
+  prefs.putBool("wxPageOn", weatherPageEnabled);
 
   prefs.putString("demFile", selectedDemFile);
   if (prefs.putString("voiceProf", voiceProfile) == 0) {

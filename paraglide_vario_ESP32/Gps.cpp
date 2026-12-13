@@ -38,3 +38,9 @@ GpsActiveSource gpsActiveSource() {
 void setGpsActiveSource(GpsActiveSource source) {
   activeGpsSource = source;
 }
+
+ResolvedPosition resolvePosition(bool gpsEverHadFix, double gpsLat, double gpsLon,
+                                 double defaultLat, double defaultLon) {
+  if (gpsEverHadFix) return { gpsLat, gpsLon, false };
+  return { defaultLat, defaultLon, true };
+}

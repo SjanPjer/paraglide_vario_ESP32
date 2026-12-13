@@ -52,3 +52,19 @@ constexpr uint32_t kBleGpsFixMaxAgeMs = 3000U;
 // The source loop() last fed into `gps`, for the menu. Core 1 only.
 [[nodiscard]] GpsActiveSource gpsActiveSource();
 void setGpsActiveSource(GpsActiveSource source);
+
+// =====================================================
+// POSITION FOR THE ADS-B AND WEATHER PAGES
+// The GPS position once the GPS has had any fix this boot (even a stale
+// one -- the last known spot beats a fixed default), otherwise the default
+// position from settings.h, flagged isDefault so the pages can say
+// "NO GPS FIX".
+// =====================================================
+struct ResolvedPosition {
+  double lat;
+  double lon;
+  bool isDefault;
+};
+
+[[nodiscard]] ResolvedPosition resolvePosition(bool gpsEverHadFix, double gpsLat, double gpsLon,
+                                               double defaultLat, double defaultLon);

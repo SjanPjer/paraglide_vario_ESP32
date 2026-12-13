@@ -48,19 +48,21 @@ void performADSBUpdate() {
   }
 
   // Snapshot the live GPS fix -- same mutex pattern used for the DEM/
-  // airspace scans further down loop(). Uses everValid (the GPS has
-  // produced at least one real fix, ever) rather than valid (fresh right
-  // now): myPos.lat/lon hold the last known position regardless of how
-  // stale the fix currently is, so a momentary dropout doesn't skip this
-  // poll -- at typical paraglider ground speeds the position from a few
-  // seconds ago is still close enough to be useful.
+  // airspace scans further down loop(). Uses hasPosition() rather than
+  // valid (fresh right now): myPos.lat/lon hold the last known position
+  // regardless of how stale the fix currently is, so a momentary dropout
+  // doesn't skip this poll -- at typical paraglider ground speeds the
+  // position from a few seconds ago is still close enough to be useful.
+  // Before the first fix of this boot they hold the default position
+  // (settings.h), so traffic around it shows straight away; the page
+  // says "NO GPS FIX" while that's the case.
   PositionSnapshot myPos;
   if (backgroundDataMutex != nullptr && xSemaphoreTake(backgroundDataMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
     myPos = sharedPosition;
     xSemaphoreGive(backgroundDataMutex);
   }
-  if (!myPos.everValid) {
-    Serial.println("[ADS-B] No GPS fix yet -- skipping this poll");
+  if (!myPos.hasPosition()) {
+    Serial.println("[ADS-B] No position yet -- skipping this poll");
     return;
   }
 
@@ -313,7 +315,9 @@ void performADSBUpdate() {
       fabsf(
         acAltitudeFt - myAltitudeFeet);
 
-    if (distanceKM <= adsbAlertRadiusKm && verticalDeltaFeet <= adsbAlertVerticalFt) {
+    // No alerts while working from the default position: the pilot
+    // could be anywhere, so a siren or voice call would be a guess.
+    if (!myPos.isDefault && distanceKM <= adsbAlertRadiusKm && verticalDeltaFeet <= adsbAlertVerticalFt) {
 
       if (currentFrameThreatCount < MAX_TRACKED_THREATS) {
 

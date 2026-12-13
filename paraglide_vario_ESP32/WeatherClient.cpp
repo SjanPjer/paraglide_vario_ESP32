@@ -110,17 +110,18 @@ void updateWeather() {
   // ---------------------------------------------------------
   // GPS check -- station distance/bearing below need a real position to
   // measure from. Same sharedPosition snapshot pattern used by the
-  // DEM/airspace scans and performADSBUpdate(). Uses everValid, not
+  // DEM/airspace scans and performADSBUpdate(). Uses hasPosition(), not
   // valid -- see performADSBUpdate()'s comment on the same pattern for
-  // why a stale-but-known position is fine here rather than skipping.
+  // why a stale-but-known position, or the default position before the
+  // first fix, is fine here rather than skipping.
   // ---------------------------------------------------------
   PositionSnapshot myPos;
   if (backgroundDataMutex != nullptr && xSemaphoreTake(backgroundDataMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
     myPos = sharedPosition;
     xSemaphoreGive(backgroundDataMutex);
   }
-  if (!myPos.everValid) {
-    Serial.println("[Zephyr] No GPS fix yet -- skipping this poll");
+  if (!myPos.hasPosition()) {
+    Serial.println("[Zephyr] No position yet -- skipping this poll");
     hasWeatherData = false;
     return;
   }
