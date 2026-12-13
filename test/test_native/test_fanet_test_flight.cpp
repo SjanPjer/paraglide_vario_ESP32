@@ -20,7 +20,7 @@ TEST(FanetTestFlight, StartsAtTheSouthernTipHeadingEast) {
   EXPECT_NEAR(getDistanceKM(kLat, kLon, p.lat, p.lon), kFanetTestSouthKm, 0.05);
 }
 
-TEST(FanetTestFlight, ReachesThirtyKilometresNorthHalfwayHeadingWest) {
+TEST(FanetTestFlight, ReachesTheNorthernTipHalfwayHeadingWest) {
   const FanetTestPoint p = fanetTestFlightPoint(kLat, kLon, kHalfLap);
   EXPECT_NEAR(p.northKm, kFanetTestNorthKm, 0.001);
   EXPECT_NEAR(p.eastKm, 0.0, 0.001);
@@ -39,7 +39,7 @@ TEST(FanetTestFlight, PassesCloseByOnTheEastSide) {
     EXPECT_GE(p.eastKm, -0.001f);
   }
   EXPECT_LT(closestKm, kFanetTestSouthKm + 0.01f);
-  EXPECT_GT(closestKm, 2.0f);
+  EXPECT_GT(closestKm, 1.0f);
 }
 
 TEST(FanetTestFlight, SpeedFitsInAFanetTrackingPacket) {

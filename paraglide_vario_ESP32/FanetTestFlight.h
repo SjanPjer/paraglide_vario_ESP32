@@ -4,9 +4,9 @@
 // against each other on the ground.
 //
 // The path is an ellipse stretched north-south around the default position
-// (defaultGpsLat/Lon, settings.h): its southern tip is 4 km south of the
-// point, it passes 2.6 km east and west of it, and its northern tip is
-// 30 km north. A text message goes out at the northern tip. One lap takes
+// (defaultGpsLat/Lon, settings.h): its southern tip is 2 km south of the
+// point, it passes 1.5 km east and west of it, and its northern tip is
+// 10 km north. A text message goes out at the northern tip. One lap takes
 // kFanetTestLapMs, which keeps the speed within what a FANET tracking
 // packet can carry (317 km/h).
 //
@@ -14,15 +14,15 @@
 // side (beacons, message, on/off) is in FanetHandlers.cpp.
 #include <Arduino.h>
 
-constexpr float kFanetTestSouthKm = 4.0f;      // southern tip, south of the point
-constexpr float kFanetTestNorthKm = 30.0f;     // northern tip, north of the point
-constexpr float kFanetTestHalfWidthKm = 4.0f;  // half the east-west width at the widest
-constexpr uint32_t kFanetTestLapMs = 24UL * 60UL * 1000UL;
+constexpr float kFanetTestSouthKm = 2.0f;      // southern tip, south of the point
+constexpr float kFanetTestNorthKm = 10.0f;     // northern tip, north of the point
+constexpr float kFanetTestHalfWidthKm = 2.0f;  // half the east-west width at the widest
+constexpr uint32_t kFanetTestLapMs = 12UL * 60UL * 1000UL;
 // Switches itself off after this long, so a forgotten test can't keep
 // broadcasting a made-up position into a real flight.
 constexpr uint32_t kFanetTestMaxRunMs = 60UL * 60UL * 1000UL;
 constexpr float kFanetTestHeightAboveOwnM = 150.0f;
-constexpr const char* kFanetTestMessage = "FANET test: 30 km N";
+constexpr const char* kFanetTestMessage = "FANET test: 10 km N";
 
 struct FanetTestPoint {
   double lat;
