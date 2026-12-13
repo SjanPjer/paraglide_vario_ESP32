@@ -336,6 +336,7 @@ void setup() {
   // fanetRadioOK stays false and setFanetEnabled() below runs this same
   // init the first time it's switched on from the menu.
   // ---------------------------------------------------------
+  initFanetAddress();
   if (fanetEnabled) {
     fanetRadioOK = fanetRadio.begin(/*freqMHz=*/868.2f, /*bwKHz=*/250.0f,
                                      /*sf=*/7, /*cr=*/5, /*syncWord=*/0xF1,

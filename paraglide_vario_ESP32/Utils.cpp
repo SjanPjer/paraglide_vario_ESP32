@@ -55,3 +55,12 @@ bool i2cDevicePresent(uint8_t addr) {
   Wire.beginTransmission(addr);
   return (Wire.endTransmission() == 0);
 }
+
+uint16_t fanetIdFromMac(uint64_t efuseMac) {
+  const uint8_t mac4 = (uint8_t)(efuseMac >> 32);
+  const uint8_t mac5 = (uint8_t)(efuseMac >> 40);
+  const uint16_t id = (uint16_t)((mac4 << 8) | mac5);
+  if (id == 0x0000) return 0x0001;
+  if (id == 0xFFFF) return 0xFFFE;
+  return id;
+}

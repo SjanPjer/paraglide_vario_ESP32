@@ -21,6 +21,10 @@ void onFanetTracking(const FanetAddress& src, const FanetTracking& pkt,
 void onFanetWeather(const FanetAddress& src, const FanetWeather& pkt,
                     float rssi, float snr);
 void setFanetEnabled(bool enabled);
+// Gives this device its own FANET address (ID from the MAC address, see
+// fanetIdFromMac()) so two of these varios can tell each other apart.
+// Call once in setup(), before the radio is brought up.
+void initFanetAddress();
 
 // =====================================================
 // FANET TEST (Connections > FANET Test)

@@ -230,3 +230,28 @@ TEST(UtilsCompassDirection, NotANumberReturnsPlaceholder)
 {
     EXPECT_STREQ(getCompassDirection(std::nanf("")), "??");
 }
+
+// ESP.getEfuseMac() holds MAC byte 0 in its lowest 8 bits.
+static uint64_t efuseMacOf(const uint8_t mac[6]) {
+  uint64_t v = 0;
+  for (int i = 5; i >= 0; --i) v = (v << 8) | mac[i];
+  return v;
+}
+
+TEST(FanetIdFromMac, IsTheMacsLastTwoBytes) {
+  const uint8_t mac[6] = { 0x24, 0x6F, 0x28, 0xAB, 0x1A, 0x2B };
+  EXPECT_EQ(fanetIdFromMac(efuseMacOf(mac)), 0x1A2B);
+}
+
+TEST(FanetIdFromMac, DiffersBetweenDevicesFromTheSameBatch) {
+  const uint8_t a[6] = { 0x24, 0x6F, 0x28, 0xAB, 0x1A, 0x2B };
+  const uint8_t b[6] = { 0x24, 0x6F, 0x28, 0xAB, 0x1A, 0x2C };
+  EXPECT_NE(fanetIdFromMac(efuseMacOf(a)), fanetIdFromMac(efuseMacOf(b)));
+}
+
+TEST(FanetIdFromMac, AvoidsAllZeroAndAllOneIds) {
+  const uint8_t zero[6] = { 0x24, 0x6F, 0x28, 0xAB, 0x00, 0x00 };
+  const uint8_t ones[6] = { 0x24, 0x6F, 0x28, 0xAB, 0xFF, 0xFF };
+  EXPECT_EQ(fanetIdFromMac(efuseMacOf(zero)), 0x0001);
+  EXPECT_EQ(fanetIdFromMac(efuseMacOf(ones)), 0xFFFE);
+}

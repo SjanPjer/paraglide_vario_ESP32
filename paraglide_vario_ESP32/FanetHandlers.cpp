@@ -2,6 +2,7 @@
 #include "FanetMessaging.h"  // onFanetMessageReceived
 #include "settings.h"
 #include "FanetTestFlight.h"
+#include "Utils.h"  // fanetIdFromMac()
 
 // NOTE: fanetRadio, myFanetAddress and fanet must stay together, in this
 // order, in this one translation unit (static-init order).
@@ -13,11 +14,17 @@
 Sx126xLink fanetRadio;
 bool fanetRadioOK = false;
 
-// TODO: pick a real manufacturer ID from the FANET spec's registered
-// list (or use a private/testing value while bench-testing) rather than
-// this placeholder, and give this device a unique 16-bit ID.
+// 0xFC is one of the FANET manufacturer IDs set aside for unregistered
+// devices. The ID is a placeholder until initFanetAddress() sets this
+// device's own one, at the start of setup().
 FanetAddress myFanetAddress = { 0xFC, 0x0001 };
 FanetStack fanet(fanetRadio, myFanetAddress);
+
+void initFanetAddress() {
+  myFanetAddress.id = fanetIdFromMac(ESP.getEfuseMac());
+  fanet.setAddress(myFanetAddress);
+  Serial.printf("[FANET] This device is %02X:%04X\n", myFanetAddress.manufacturer, myFanetAddress.id);
+}
 
 
 // Live FANET traffic table (type/constants in DrawPages.h, alongside

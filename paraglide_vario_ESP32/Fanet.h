@@ -234,6 +234,11 @@ public:
         _beaconIntervalMs = ms;
     }
 
+    // Changes the source address of every packet sent from now on.
+    void setAddress(const FanetAddress& address) {
+        _myAddress = address;
+    }
+
     void setOnlineTracking(bool enabled) {
         _onlineTracking = enabled;
     }

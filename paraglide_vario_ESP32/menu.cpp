@@ -524,7 +524,11 @@ static void getMenuItemLabel(MenuScreen screen, uint8_t index, char* buf, size_t
       switch (index) {
         case 0: snprintf(buf, buflen, "WiFi"); break;
         case 1: snprintf(buf, buflen, "Bluetooth"); break;
-        case 2: snprintf(buf, buflen, "FANET: %s", fanetEnabled ? "On" : "Off"); break;
+        case 2:
+          // The address helps tell two devices apart while testing.
+          snprintf(buf, buflen, "FANET: %s (%02X:%04X)", fanetEnabled ? "On" : "Off",
+                   myFanetAddress.manufacturer, myFanetAddress.id);
+          break;
         case 3:
           if (fanetTestFlightActive()) {
             const float northKm = fanetTestFlightNorthKm();
