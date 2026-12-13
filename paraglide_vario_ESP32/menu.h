@@ -84,9 +84,12 @@ extern uint8_t activePageIndex;
 //   |     |     |    actionable once that slot has a saved device)
 //   |     |     `-- (GPS Source: Auto/Internal/BLE, cycled in place --
 //   |     |          persisted; see gpsSourceMode in settings.h)
-//   |     `-- FANET            (On/Off, cycled in place -- actually
-//   |                            sleeps/wakes the SX1262, not just the
-//   |                            software stack; see setFanetEnabled())
+//   |     |-- FANET            (On/Off, cycled in place -- actually
+//   |     |                      sleeps/wakes the SX1262, not just the
+//   |     |                      software stack; see setFanetEnabled())
+//   |     `-- (FANET Test: Off / "12 km N", cycled in place -- NOT
+//   |          persisted; broadcasts a simulated aircraft around the
+//   |          default position, see FanetHandlers.h/FanetTestFlight.h)
 //   |-- FANET_MESSAGING  (On/Off toggle, persisted; see
 //   |                      fanetMessagingEnabled in settings.h --
 //   |                      plus one item per preset message,

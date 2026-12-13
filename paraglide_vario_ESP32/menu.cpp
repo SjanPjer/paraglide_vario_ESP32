@@ -9,6 +9,7 @@
 #include "VoiceAlert.h"
 #include "Gps.h"
 #include "PageButton.h"  // leaveHiddenActivePage()
+#include "FanetHandlers.h"  // FANET Test
 #include "secrets.h"
 #include <FS.h>
 #include <SD_MMC.h>
@@ -332,7 +333,7 @@ static uint8_t getMenuItemCount(MenuScreen screen) {
     case MENU_SCREEN_VARIO_BEEP_CLIMB_VOL: return VARIO_VOLUME_CHOICE_COUNT;
     case MENU_SCREEN_VARIO_BEEP_SINK_VOL: return VARIO_VOLUME_CHOICE_COUNT;
     case MENU_SCREEN_SCREEN: return 2;
-    case MENU_SCREEN_CONNECTIONS: return 3;
+    case MENU_SCREEN_CONNECTIONS: return 4;
     case MENU_SCREEN_FANET_MESSAGING: return 1 + FANET_MESSAGE_PRESET_COUNT;
     case MENU_SCREEN_WIFI_LIST:
       return 1 + wifiListedCount() + 1 + (wifiDeviceSavedCount() > 0 ? 1 : 0);
@@ -524,6 +525,14 @@ static void getMenuItemLabel(MenuScreen screen, uint8_t index, char* buf, size_t
         case 0: snprintf(buf, buflen, "WiFi"); break;
         case 1: snprintf(buf, buflen, "Bluetooth"); break;
         case 2: snprintf(buf, buflen, "FANET: %s", fanetEnabled ? "On" : "Off"); break;
+        case 3:
+          if (fanetTestFlightActive()) {
+            const float northKm = fanetTestFlightNorthKm();
+            snprintf(buf, buflen, "FANET Test: %.0f km %s", fabsf(northKm), northKm >= 0.0f ? "N" : "S");
+          } else {
+            snprintf(buf, buflen, "FANET Test: Off");
+          }
+          break;
       }
       break;
     case MENU_SCREEN_FANET_MESSAGING: {
@@ -931,6 +940,16 @@ static void selectMenuItem(MenuScreen screen, uint8_t index) {
           saveSettings();
           displayDirty = true;
           playFeedbackTone(600.0f, 50);
+          return;
+        case 3:
+          // Cycles in place. Not persisted -- see setFanetTestFlightActive().
+          // Needs FANET on: a low tone says it couldn't start.
+          if (setFanetTestFlightActive(!fanetTestFlightActive())) {
+            playFeedbackTone(600.0f, 50);
+          } else {
+            playFeedbackTone(300.0f, 60);
+          }
+          displayDirty = true;
           return;
       }
       playFeedbackTone(900.0f, 80);

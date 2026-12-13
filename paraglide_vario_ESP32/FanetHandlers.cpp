@@ -1,6 +1,7 @@
 #include "FanetHandlers.h"
 #include "FanetMessaging.h"  // onFanetMessageReceived
 #include "settings.h"
+#include "FanetTestFlight.h"
 
 // NOTE: fanetRadio, myFanetAddress and fanet must stay together, in this
 // order, in this one translation unit (static-init order).
@@ -183,6 +184,10 @@ void setFanetEnabled(bool enabled) {
     return;
   }
 
+  if (!enabled) {
+    setFanetTestFlightActive(false);
+  }
+
   if (!fanetRadio.setEnabled(enabled)) {
     Serial.printf("[FANET] setEnabled(%d) FAILED -- status=%d\n",
                   enabled, fanetRadio.lastStatus());
@@ -190,4 +195,84 @@ void setFanetEnabled(bool enabled) {
   }
 
   Serial.printf("[FANET] Radio %s\n", enabled ? "enabled" : "disabled (sleep)");
+}
+
+// =====================================================
+// FANET TEST -- see FanetHandlers.h. Core 1 only (loop() and the menu).
+// =====================================================
+static bool testActive = false;
+static uint32_t testStartMs = 0;
+static uint32_t testPrevElapsedMs = 0;
+static float testNorthKm = 0.0f;
+static bool testMessagePending = false;
+static uint8_t testMessageAttempts = 0;
+static uint32_t testMessageRetryAtMs = 0;
+
+// A busy channel just means try again shortly; give up after this many.
+static constexpr uint8_t kTestMessageMaxAttempts = 20;
+static constexpr uint32_t kTestMessageRetryMs = 500;
+
+bool fanetTestFlightActive() {
+  return testActive;
+}
+
+float fanetTestFlightNorthKm() {
+  return testNorthKm;
+}
+
+bool setFanetTestFlightActive(bool active) {
+  if (active && !(fanetRadioOK && fanetEnabled)) {
+    return false;
+  }
+  if (active == testActive) {
+    return true;
+  }
+  testActive = active;
+  testStartMs = millis();
+  testPrevElapsedMs = 0;
+  testNorthKm = -kFanetTestSouthKm;
+  testMessagePending = false;
+  // Keep the made-up track off live-tracking sites; back on for real flying.
+  fanet.setOnlineTracking(!active);
+  Serial.printf("[FANET] Test flight %s\n", active ? "started" : "stopped");
+  return true;
+}
+
+bool updateFanetTestFlight(int32_t ownAltitudeM) {
+  if (!testActive) {
+    return false;
+  }
+
+  const uint32_t now = millis();
+  const uint32_t elapsed = now - testStartMs;
+  if (elapsed >= kFanetTestMaxRunMs) {
+    setFanetTestFlightActive(false);
+    return false;
+  }
+
+  const FanetTestPoint p = fanetTestFlightPoint(defaultGpsLat, defaultGpsLon, elapsed);
+  testNorthKm = p.northKm;
+  fanet.setPosition(p.lat, p.lon, ownAltitudeM + (int32_t)kFanetTestHeightAboveOwnM,
+                    p.speedKmh, /*climbMs=*/0.0f, p.headingDeg);
+  fanet.setAircraftType(1);  // paraglider
+
+  if (fanetTestPassedNorthTip(testPrevElapsedMs, elapsed)) {
+    testMessagePending = true;
+    testMessageAttempts = 0;
+    testMessageRetryAtMs = now;
+  }
+  testPrevElapsedMs = elapsed;
+
+  if (testMessagePending && (int32_t)(now - testMessageRetryAtMs) >= 0) {
+    if (fanet.sendMessageNow(kFanetTestMessage)) {
+      testMessagePending = false;
+      Serial.println("[FANET] Test message sent at the northern tip");
+    } else if (++testMessageAttempts >= kTestMessageMaxAttempts) {
+      testMessagePending = false;
+      Serial.println("[FANET] Test message gave up: channel stayed busy");
+    } else {
+      testMessageRetryAtMs = now + kTestMessageRetryMs;
+    }
+  }
+  return true;
 }

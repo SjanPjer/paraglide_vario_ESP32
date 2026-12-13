@@ -21,3 +21,23 @@ void onFanetTracking(const FanetAddress& src, const FanetTracking& pkt,
 void onFanetWeather(const FanetAddress& src, const FanetWeather& pkt,
                     float rssi, float snr);
 void setFanetEnabled(bool enabled);
+
+// =====================================================
+// FANET TEST (Connections > FANET Test)
+// Broadcasts a simulated paraglider flying the FanetTestFlight.h ellipse
+// around the default position, instead of this device's own position, plus
+// a text message at the northern tip -- so a second device can check
+// traffic, distances and messages. Never persisted: always off at boot,
+// and it switches itself off after kFanetTestMaxRunMs or when FANET is
+// switched off. Beacons go out with online tracking off, so ground
+// stations shouldn't forward the made-up track to live-tracking sites.
+// =====================================================
+[[nodiscard]] bool fanetTestFlightActive();
+// Refuses to start (returns false) unless the FANET radio is up and on.
+bool setFanetTestFlightActive(bool active);
+// Call every loop() pass before fanet.update(). Feeds the simulated
+// position and sends the message when due. Returns true while the test is
+// running, in which case the caller must not feed the real position.
+bool updateFanetTestFlight(int32_t ownAltitudeM);
+// Simulated aircraft's offset north of the default position (km), for the menu.
+[[nodiscard]] float fanetTestFlightNorthKm();

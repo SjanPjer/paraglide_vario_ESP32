@@ -625,7 +625,15 @@ void loop() {
   //     SPI status read plus a millis() check) so it's fine to call every
   //     pass rather than duty-cycling it separately.
   // ---------------------------------------------------------
-  if (fanetRadioOK && fanetEnabled && gps.location.isValid() && gps.location.age() < 2000) {
+  // FANET Test (Connections menu) replaces the real position with a
+  // simulated aircraft -- see updateFanetTestFlight().
+  bool fanetTestFed = false;
+  if (fanetRadioOK && fanetEnabled) {
+    const float ownAltM = baroAltitudeTrusted() ? currentAltitudeM
+                          : (gps.altitude.isValid() ? (float)gps.altitude.meters() : 0.0f);
+    fanetTestFed = updateFanetTestFlight((int32_t)lroundf(ownAltM));
+  }
+  if (!fanetTestFed && fanetRadioOK && fanetEnabled && gps.location.isValid() && gps.location.age() < 2000) {
     // Prefer the QNH-calibrated baro altitude once available, same
     // preference order already used for sharedPosition above.
     int32_t altM = baroAltitudeTrusted() ? (int32_t)lroundf(currentAltitudeM)

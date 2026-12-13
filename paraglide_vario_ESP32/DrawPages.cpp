@@ -15,6 +15,7 @@
 #include "TrafficIcons.h"
 #include "wifi_manager.h"  // wifiConnected
 #include "PageButton.h"    // activePageSlotShown()
+#include "FanetHandlers.h"  // fanetTestFlightActive()
 
 // How much of the page the top banner covers this frame: see the definition.
 static int topBannerHeightPx();
@@ -102,7 +103,9 @@ void drawTopBar() {
   // ---------------------------------------------------------
   int x = 4;
 
-  const char* pageName = PAGE_NAMES[currentPage];
+  // While FANET Test broadcasts a made-up position, every page says so
+  // in place of its name -- it must never be left on by accident.
+  const char* pageName = fanetTestFlightActive() ? "TEST" : PAGE_NAMES[currentPage];
 
   u8g2.drawStr(x, textY, pageName);
 
